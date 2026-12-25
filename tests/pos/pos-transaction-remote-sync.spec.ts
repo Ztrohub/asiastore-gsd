@@ -12,7 +12,8 @@ const transaction = vi.fn(async (...args: unknown[]) => {
   throw new Error("callback missing");
 });
 
-vi.mock("@/lib/offline/db", () => ({
+vi.mock("@/lib/offline/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/offline/db")>()),
   offlineDb: {
     appMeta: { get: appMetaGet, put: appMetaPut },
     posTransactions: { put: putTx },
