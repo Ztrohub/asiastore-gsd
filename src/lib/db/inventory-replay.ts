@@ -44,15 +44,6 @@ function mapReplayFailureReason(error: unknown): string {
   return "REPLAY_WRITE_FAILED";
 }
 
-function isDuplicateQueueError(error: unknown): boolean {
-  return (
-    error instanceof PrismaClientKnownRequestError &&
-    error.code === "P2002" &&
-    Array.isArray(error.meta?.target) &&
-    error.meta.target.includes("id_queue")
-  );
-}
-
 function orderEvents(events: InventoryDeltaEvent[]) {
   return [...events].sort((a, b) => {
     if (a.received_seq !== b.received_seq) return a.received_seq - b.received_seq;
@@ -95,26 +86,40 @@ export async function applyInventoryDeltaBatch(events: InventoryDeltaEvent[]): P
           if (!event.id_user) {
             throw new Error("MISSING_USER_ID");
           }
-          await tx.inventoryMutationEvent.create({
-            data: {
-              id_queue: event.id_queue,
-              id_transaksi: event.id_transaksi,
-              id_produk: event.id_produk,
-              id_user: event.id_user,
-              jenis_mutasi: event.jenis_mutasi,
-              unit_mutasi: event.unit_mutasi ?? "SMALL",
-              delta_qty: event.delta_qty,
-              logical_clock: event.logical_clock,
-              client_timestamp: new Date(event.client_timestamp),
-            },
-          });
 
+          // Check the product before writing the event row, so a failed event
+          // never leaves a stored row that would later be acked without stock.
           const currentProduct = await tx.product.findUnique({
             where: { id_produk: event.id_produk },
             select: { stok_saat_ini: true, stok_unit_besar_saat_ini: true },
           });
           if (!currentProduct) {
             throw new Error("PRODUCT_NOT_FOUND");
+          }
+
+          // skipDuplicates uses ON CONFLICT DO NOTHING, so a concurrent duplicate
+          // does not raise a database error. A raised error would abort the whole
+          // interactive transaction and fail the other events in this batch.
+          const inserted = await tx.inventoryMutationEvent.createMany({
+            data: [
+              {
+                id_queue: event.id_queue,
+                id_transaksi: event.id_transaksi,
+                id_produk: event.id_produk,
+                id_user: event.id_user,
+                jenis_mutasi: event.jenis_mutasi,
+                unit_mutasi: event.unit_mutasi ?? "SMALL",
+                delta_qty: event.delta_qty,
+                logical_clock: event.logical_clock,
+                client_timestamp: new Date(event.client_timestamp),
+              },
+            ],
+            skipDuplicates: true,
+          });
+          if (inserted.count === 0) {
+            // Already recorded by an earlier or concurrent delivery: no stock change.
+            acks.push({ id_queue: event.id_queue, status: "acked" });
+            continue;
           }
 
           const mutationUnit = event.unit_mutasi ?? "SMALL";
@@ -144,10 +149,6 @@ export async function applyInventoryDeltaBatch(events: InventoryDeltaEvent[]): P
         }
         acks.push({ id_queue: event.id_queue, status: "acked" });
       } catch (error) {
-        if (isDuplicateQueueError(error)) {
-          acks.push({ id_queue: event.id_queue, status: "acked" });
-          continue;
-        }
         acks.push({ id_queue: event.id_queue, status: "failed", reason: mapReplayFailureReason(error) });
       }
     }

@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const findExistingEvent = vi.fn();
-const createEvent = vi.fn();
+const createEvents = vi.fn();
 const findProduct = vi.fn();
 const updateProduct = vi.fn();
 const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
   callback({
     inventoryMutationEvent: {
       findUnique: findExistingEvent,
-      create: createEvent,
+      createMany: createEvents,
     },
     product: {
       findUnique: findProduct,
@@ -28,7 +28,7 @@ describe("inventory replay decimal quantities", () => {
     vi.clearAllMocks();
     process.env.DATABASE_URL = "postgresql://local/test";
     findExistingEvent.mockResolvedValue(null);
-    createEvent.mockResolvedValue({});
+    createEvents.mockResolvedValue({ count: 1 });
     findProduct.mockResolvedValue({
       stok_saat_ini: 10.5,
       stok_unit_besar_saat_ini: 0,
@@ -135,5 +135,50 @@ describe("inventory replay decimal quantities", () => {
     );
     expect(result.acks).toEqual([{ id_queue: "q-negative-follow-up", status: "acked" }]);
     expect(result.finalStockByProduct["prod-neg"]).toBe(-7);
+  });
+
+  it("acks a duplicate event without changing stock and keeps the rest of the batch", async () => {
+    const { applyInventoryDeltaBatch } = await import("@/lib/db/inventory-replay");
+    createEvents
+      .mockResolvedValueOnce({ count: 0 }) // q-dup already stored (concurrent delivery)
+      .mockResolvedValueOnce({ count: 1 });
+
+    const result = await applyInventoryDeltaBatch([
+      {
+        id_queue: "q-dup",
+        id_produk: "prod-1",
+        id_transaksi: "tx-1",
+        id_user: "user-1",
+        jenis_mutasi: "SALES_OUT",
+        unit_mutasi: "SMALL",
+        delta_qty: -1,
+        logical_clock: 1,
+        received_seq: 1,
+        client_timestamp: 1780983459067,
+      },
+      {
+        id_queue: "q-next",
+        id_produk: "prod-1",
+        id_transaksi: "tx-2",
+        id_user: "user-1",
+        jenis_mutasi: "SALES_OUT",
+        unit_mutasi: "SMALL",
+        delta_qty: -2,
+        logical_clock: 2,
+        received_seq: 2,
+        client_timestamp: 1780983460000,
+      },
+    ]);
+
+    expect(result.acks).toEqual([
+      { id_queue: "q-dup", status: "acked" },
+      { id_queue: "q-next", status: "acked" },
+    ]);
+    // Only the non-duplicate event changes stock: 10.5 - 2 = 8.5.
+    expect(updateProduct).toHaveBeenCalledTimes(1);
+    expect(updateProduct).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ stok_saat_ini: 8.5 }) }),
+    );
+    expect(result.appliedOrder).toEqual(["q-next"]);
   });
 });

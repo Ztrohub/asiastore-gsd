@@ -6,8 +6,10 @@ import {
   markAcked,
   markFailed,
   markSendFailed,
+  resetPendingRetryTimes,
   reviveFailedQueue,
 } from "@/lib/offline/sync-queue";
+import { CONNECTIVITY_RESTORED_EVENT } from "@/lib/offline/connectivity-events";
 import {
   InventorySyncTransportError,
   postInventoryDeltas,
@@ -156,11 +158,9 @@ async function refreshSyncStatus() {
     .where("entityType")
     .anyOf(...TRACKED_ENTITY_TYPES)
     .toArray();
-  const hasFailed = queueRows.some((row) => row.status === "failed");
-  const hasExhaustedPending = queueRows.some(
-    (row) => row.status === "pending" && row.attemptCount >= MAX_ATTEMPTS,
-  );
-  const hasUnresolved = hasFailed || hasExhaustedPending;
+  // Only rows marked failed (format or validation rejections) are unresolved.
+  // Pending rows are still retrying after a temporary problem.
+  const hasUnresolved = queueRows.some((row) => row.status === "failed");
 
   syncStatus = {
     ...syncStatus,
@@ -190,13 +190,6 @@ async function runOnePass() {
     const productRows = await getRetryableQueueByEntity("inventory_product");
     for (const row of productRows) {
       if (!row.id) continue;
-      if (row.attemptCount >= MAX_ATTEMPTS) {
-        await markFailed(row.id, {
-          reason: "Melebihi batas percobaan sinkronisasi otomatis.",
-          code: "MAX_RETRIES_EXCEEDED",
-        });
-        continue;
-      }
       try {
         const payload = JSON.parse(row.deltaPayload) as {
           id_produk: string;
@@ -232,27 +225,16 @@ async function runOnePass() {
         if (!isRuntimeOnline()) {
           continue;
         }
+        // Temporary problem: keep the row pending and retry with backoff.
         await markSendFailed(row.id, buildTransportFailureMeta(error));
-        if (row.attemptCount + 1 >= MAX_ATTEMPTS) {
-          await markFailed(row.id, {
-            reason: "Melebihi batas percobaan sinkronisasi otomatis.",
-            code: "MAX_RETRIES_EXCEEDED",
-          });
-        }
       }
     }
 
     const rows = await getRetryableInventoryQueue();
     for (const row of rows) {
       if (!row.id) continue;
-      if (row.attemptCount >= MAX_ATTEMPTS) {
-        await markFailed(row.id, {
-          reason: "Melebihi batas percobaan sinkronisasi otomatis.",
-          code: "MAX_RETRIES_EXCEEDED",
-        });
-        continue;
-      }
-
+      // Rows whose ack went missing stay pending with backoff, like POS rows.
+      // Server replay dedupes by id_queue, so a resend cannot apply stock twice.
       try {
         const event = JSON.parse(row.deltaPayload) as InventorySyncEvent;
         const eventWithSeq: InventorySyncEvent = {
@@ -276,13 +258,6 @@ async function runOnePass() {
           reason: "Server belum mengonfirmasi mutasi. Akan dicoba ulang.",
           code: "ACK_MISSING",
         });
-        const nextAttempts = row.attemptCount + 1;
-        if (nextAttempts >= MAX_ATTEMPTS) {
-          await markFailed(row.id, {
-            reason: "Melebihi batas percobaan sinkronisasi otomatis.",
-            code: "MAX_RETRIES_EXCEEDED",
-          });
-        }
       } catch (error) {
         if (!shouldRetryTransportError(error)) {
           await failWithoutRetry(row.id, buildTransportFailureMeta(error));
@@ -292,14 +267,8 @@ async function runOnePass() {
           continue;
         }
 
+        // Temporary problem: keep the row pending and retry with backoff.
         await markSendFailed(row.id, buildTransportFailureMeta(error));
-        const nextAttempts = row.attemptCount + 1;
-        if (nextAttempts >= MAX_ATTEMPTS) {
-          await markFailed(row.id, {
-            reason: "Melebihi batas percobaan sinkronisasi otomatis.",
-            code: "MAX_RETRIES_EXCEEDED",
-          });
-        }
       }
     }
 
@@ -319,15 +288,24 @@ export function startInventorySyncLoop(params?: { intervalMs?: number }) {
     if (stopped) return;
     runOnePass().catch(() => undefined);
   };
+  // Connection came back: make pending rows due now and send them without waiting.
+  const onRestored = () => {
+    if (stopped) return;
+    resetPendingRetryTimes([...TRACKED_ENTITY_TYPES])
+      .catch(() => undefined)
+      .then(run);
+  };
 
   run();
-  window.addEventListener("online", run);
+  window.addEventListener("online", onRestored);
+  window.addEventListener(CONNECTIVITY_RESTORED_EVENT, onRestored);
   const timer = window.setInterval(run, intervalMs);
 
   return () => {
     stopped = true;
     window.clearInterval(timer);
-    window.removeEventListener("online", run);
+    window.removeEventListener("online", onRestored);
+    window.removeEventListener(CONNECTIVITY_RESTORED_EVENT, onRestored);
   };
 }
 

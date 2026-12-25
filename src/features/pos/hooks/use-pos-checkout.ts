@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { createPosTransactionId } from "@/lib/transactions/pos-transaction-id";
+import { createPosShortId } from "@/lib/transactions/pos-transaction-id";
 import {
   offlineDb,
   type PosPaymentMethod,
@@ -86,7 +86,7 @@ export async function persistPosTransaction(input: CheckoutInput) {
 
   const now = Date.now();
   const transactionId = crypto.randomUUID();
-  const shortId = createPosTransactionId(new Date(now), now % 100000);
+  const shortId = createPosShortId(new Date(now));
   const normalizedLines = input.lines.map((line) => {
     const baseTotal = line.pricing_snapshot?.automatic_subtotal ?? line.unit_price * line.qty;
     const discount = Math.max(0, Math.min(line.line_discount ?? 0, baseTotal));

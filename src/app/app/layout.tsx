@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Badge } from "@/components/ui/badge";
 import { AppNav } from "@/components/app/app-nav";
 import {
   Sidebar,
@@ -10,8 +9,11 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
+import { NetworkStatusBadge } from "@/components/app/network-status-badge";
 import { InventorySyncBootstrap } from "@/features/inventory/components/inventory-sync-bootstrap";
 import { PosSyncBootstrap } from "@/features/pos/components/pos-sync-bootstrap";
+import { SessionScheduleGuard } from "@/features/pwa/session-schedule-guard";
+import { LocalSessionGuard } from "@/features/pwa/local-session-guard";
 
 const SIDEBAR_STATE_COOKIE = "sidebar_state";
 
@@ -23,6 +25,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <SidebarProvider defaultOpen={defaultSidebarOpen}>
       <InventorySyncBootstrap />
       <PosSyncBootstrap />
+      <SessionScheduleGuard />
+      <LocalSessionGuard />
       <Sidebar
         className="border-r border-border bg-card"
         collapsible="offcanvas"
@@ -47,9 +51,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
               <p className="truncate text-sm font-semibold uppercase tracking-[0.15em]">
                 Asiatek POS
               </p>
-              <Badge className="hidden sm:inline-flex" variant="secondary">
-                Offline-ready
-              </Badge>
+              <NetworkStatusBadge />
             </div>
             <ThemeToggle />
           </div>

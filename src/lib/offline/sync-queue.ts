@@ -151,6 +151,22 @@ export async function reviveFailedInventoryQueue(now = Date.now()) {
   });
 }
 
+// Makes every pending row due now. Used when the connection comes back, so queued
+// sales and stock changes go out at once instead of waiting for their backoff.
+export async function resetPendingRetryTimes(entityTypes: string[], now = Date.now()) {
+  const rows = await offlineDb.syncQueue
+    .where("status")
+    .equals("pending")
+    .and((row) => entityTypes.includes(row.entityType))
+    .toArray();
+
+  await Promise.all(
+    rows.map((row) => (row.id === undefined ? undefined : offlineDb.syncQueue.update(row.id, { nextRetryAt: now }))),
+  );
+
+  return rows.length;
+}
+
 export async function requeueSyncItem(id: number, now = Date.now()) {
   const current = await offlineDb.syncQueue.get(id);
   if (!current) return false;

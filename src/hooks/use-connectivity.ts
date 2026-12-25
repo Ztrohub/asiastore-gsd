@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CONNECTIVITY_RESTORED_EVENT } from "@/lib/offline/connectivity-events";
 
 const CONNECTIVITY_POLL_MS = 30_000;
 
@@ -30,9 +31,14 @@ async function checkServer(): Promise<ServerCheck> {
 export function useConnectivity() {
   const [online, setOnline] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const wasReachable = useRef(true);
 
   const sync = useCallback(async () => {
     const result = await checkServer();
+    if (result.reachable && !wasReachable.current) {
+      window.dispatchEvent(new Event(CONNECTIVITY_RESTORED_EVENT));
+    }
+    wasReachable.current = result.reachable;
     setOnline(result.reachable);
     setSessionExpired(result.reachable && !result.authenticated);
   }, []);

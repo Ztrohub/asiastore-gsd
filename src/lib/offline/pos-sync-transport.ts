@@ -28,6 +28,6 @@ export async function postPosTransactions(transactions: unknown[]) {
 
   return (await response.json()) as {
     ok: boolean;
-    results: Array<{ id_transaksi: string; status: "acked" | "failed" }>;
+    results: Array<{ id_transaksi: string; status: "acked" | "failed"; reason?: string }>;
   };
 }

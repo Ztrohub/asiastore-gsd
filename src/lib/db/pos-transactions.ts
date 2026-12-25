@@ -89,8 +89,27 @@ export function getPosTransactionSyncTime(transaction: {
   return getEffectiveSyncDate(transaction).getTime();
 }
 
+// Prisma codes that mean the data itself is wrong: value too long, bad type or range,
+// missing required field, unknown related record, or a duplicate key.
+const INVALID_DATA_CODES = new Set([
+  "P2000", "P2002", "P2003", "P2004", "P2005", "P2006", "P2007",
+  "P2011", "P2012", "P2013", "P2019", "P2020",
+]);
+
+function isInvalidDataError(error: PrismaClientKnownRequestError) {
+  return INVALID_DATA_CODES.has(error.code);
+}
+
+function isShortIdConflict(error: PrismaClientKnownRequestError) {
+  return (
+    error.code === "P2002" &&
+    Array.isArray(error.meta?.target) &&
+    error.meta.target.includes("short_id")
+  );
+}
+
 export async function createPosTransactionBatch(transactions: PosTransactionBatchInput[]) {
-  const results: Array<{ id_transaksi: string; status: "acked" | "failed" }> = [];
+  const results: Array<{ id_transaksi: string; status: "acked" | "failed"; reason?: string }> = [];
 
   for (const tx of transactions) {
     try {
@@ -168,7 +187,19 @@ export async function createPosTransactionBatch(transactions: PosTransactionBatc
       results.push({ id_transaksi: tx.id_transaksi, status: "acked" });
     } catch (error) {
       if (error instanceof PrismaClientKnownRequestError) {
-        results.push({ id_transaksi: tx.id_transaksi, status: "failed" });
+        // Receipt number already used by another sale. The existing sale is not touched.
+        // The device gives this sale a new number and sends it again.
+        if (isShortIdConflict(error)) {
+          results.push({ id_transaksi: tx.id_transaksi, status: "failed", reason: "SHORT_ID_CONFLICT" });
+          continue;
+        }
+        // Only data problems are INVALID_DATA. Other database errors (for example a
+        // transaction conflict or timeout) are temporary, so the device retries them.
+        results.push({
+          id_transaksi: tx.id_transaksi,
+          status: "failed",
+          reason: isInvalidDataError(error) ? "INVALID_DATA" : "TEMPORARY_DB_ERROR",
+        });
         continue;
       }
       throw error;
