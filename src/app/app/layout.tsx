@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Badge } from "@/components/ui/badge";
 import { AppNav } from "@/components/app/app-nav";
 import {
   Sidebar,
@@ -50,9 +49,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
               <p className="truncate text-sm font-semibold uppercase tracking-[0.15em]">
                 Asiatek POS
               </p>
-              <Badge className="hidden sm:inline-flex" variant="secondary">
-                Offline-ready
-              </Badge>
               <NetworkStatusBadge />
             </div>
             <ThemeToggle />
