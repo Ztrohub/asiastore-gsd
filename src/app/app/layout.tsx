@@ -10,6 +10,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
+import { NetworkStatusBadge } from "@/components/app/network-status-badge";
 import { InventorySyncBootstrap } from "@/features/inventory/components/inventory-sync-bootstrap";
 import { PosSyncBootstrap } from "@/features/pos/components/pos-sync-bootstrap";
 import { SessionScheduleGuard } from "@/features/pwa/session-schedule-guard";
@@ -52,6 +53,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
               <Badge className="hidden sm:inline-flex" variant="secondary">
                 Offline-ready
               </Badge>
+              <NetworkStatusBadge />
             </div>
             <ThemeToggle />
           </div>
