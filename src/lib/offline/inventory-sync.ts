@@ -245,7 +245,9 @@ async function runOnePass() {
     const rows = await getRetryableInventoryQueue();
     for (const row of rows) {
       if (!row.id) continue;
-      if (row.attemptCount >= MAX_ATTEMPTS) {
+      // Rows whose ack went missing stay pending with backoff, like POS rows.
+      // Server replay dedupes by id_queue, so a resend cannot apply stock twice.
+      if (row.attemptCount >= MAX_ATTEMPTS && row.lastErrorCode !== "ACK_MISSING") {
         await markFailed(row.id, {
           reason: "Melebihi batas percobaan sinkronisasi otomatis.",
           code: "MAX_RETRIES_EXCEEDED",
@@ -276,13 +278,6 @@ async function runOnePass() {
           reason: "Server belum mengonfirmasi mutasi. Akan dicoba ulang.",
           code: "ACK_MISSING",
         });
-        const nextAttempts = row.attemptCount + 1;
-        if (nextAttempts >= MAX_ATTEMPTS) {
-          await markFailed(row.id, {
-            reason: "Melebihi batas percobaan sinkronisasi otomatis.",
-            code: "MAX_RETRIES_EXCEEDED",
-          });
-        }
       } catch (error) {
         if (!shouldRetryTransportError(error)) {
           await failWithoutRetry(row.id, buildTransportFailureMeta(error));
