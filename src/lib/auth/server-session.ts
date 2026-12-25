@@ -2,6 +2,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SESSION_COOKIE_NAME = "asiatek_session";
 
+// Sliding session: cookie is re-issued on each online check (see /api/auth/refresh),
+// so the session lasts 7 days after the last online activity, matching the offline target.
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+
 export type SessionPayload = {
   userId: string;
   username: string;

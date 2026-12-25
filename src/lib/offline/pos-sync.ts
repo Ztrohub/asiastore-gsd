@@ -1,6 +1,6 @@
 "use client";
 
-import { getRetryableQueueByEntity, markAcked, markFailed, markSendFailed, reviveFailedQueue } from "@/lib/offline/sync-queue";
+import { getRetryableQueueByEntity, markAcked, markSendFailed, reviveFailedQueue } from "@/lib/offline/sync-queue";
 import { syncPosTransactionsFromServer } from "@/lib/offline/pos-transaction-history";
 import { postPosTransactions } from "@/lib/offline/pos-sync-transport";
 import { InventorySyncTransportError } from "@/lib/offline/inventory-sync-transport";
@@ -63,8 +63,9 @@ export async function runPosSyncPass() {
             reason: "Server tidak mengonfirmasi transaksi POS.",
             code: "ACK_MISSING",
           };
+          // Keep the row pending with backoff so it is retried automatically.
+          // Transaction upserts are idempotent by id_transaksi, so a resend is safe.
           await markSendFailed(row.id, meta);
-          await markFailed(row.id, meta);
         }
       } catch (error) {
         await markSendFailed(row.id, buildPosFailureMeta(error));

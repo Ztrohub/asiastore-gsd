@@ -4,48 +4,63 @@ import { useCallback, useEffect, useState } from "react";
 
 const CONNECTIVITY_POLL_MS = 30_000;
 
-async function checkReachable() {
+type ServerCheck = {
+  reachable: boolean;
+  authenticated: boolean;
+};
+
+// Online status is decided by asking the server, not by navigator.onLine alone.
+// The refresh endpoint also re-issues the session cookie, so every successful
+// check keeps the login alive while the device is online.
+async function checkServer(): Promise<ServerCheck> {
   try {
-    const response = await fetch("/api/health", {
-      method: "GET",
+    const response = await fetch("/api/auth/refresh", {
+      method: "POST",
       cache: "no-store",
     });
-    return response.ok;
+    if (response.status >= 500) {
+      return { reachable: false, authenticated: false };
+    }
+    return { reachable: true, authenticated: response.ok };
   } catch {
-    return false;
+    return { reachable: false, authenticated: false };
   }
 }
 
 export function useConnectivity() {
-  const [online, setOnline] = useState(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
+  const [online, setOnline] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const sync = useCallback(async () => {
-    if (!navigator.onLine) {
-      setOnline(false);
-      return;
-    }
-    const reachable = await checkReachable();
-    setOnline(reachable);
+    const result = await checkServer();
+    setOnline(result.reachable);
+    setSessionExpired(result.reachable && !result.authenticated);
   }, []);
 
   useEffect(() => {
     const kickoff = window.setTimeout(() => {
       sync().catch(() => undefined);
     }, 0);
-    window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
+    const onOffline = () => {
+      // Browser reports offline: show it right away, the next check confirms it.
+      setOnline(false);
+      sync().catch(() => undefined);
+    };
+    const onOnline = () => {
+      sync().catch(() => undefined);
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     const timer = window.setInterval(() => {
       sync().catch(() => undefined);
     }, CONNECTIVITY_POLL_MS);
     return () => {
       window.clearTimeout(kickoff);
       window.clearInterval(timer);
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
     };
   }, [sync]);
 
-  return { online };
+  return { online, sessionExpired };
 }

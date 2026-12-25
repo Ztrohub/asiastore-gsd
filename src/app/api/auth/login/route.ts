@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { encodeSession, SESSION_COOKIE_NAME } from "@/lib/auth/server-session";
+import {
+  encodeSession,
+  SESSION_COOKIE_NAME,
+  SESSION_MAX_AGE_SECONDS,
+} from "@/lib/auth/server-session";
 import { verifyPassword } from "@/lib/auth/password";
 
 type LoginRequestBody = {
@@ -71,7 +75,7 @@ export async function POST(request: NextRequest) {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 6,
+    maxAge: SESSION_MAX_AGE_SECONDS,
   });
 
   return response;
