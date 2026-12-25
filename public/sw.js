@@ -1,12 +1,45 @@
-const SHELL_CACHE = "asiatek-shell-v2";
-const SHELL_ASSETS = ["/", "/offline", "/manifest.webmanifest"];
+const SHELL_CACHE = "asiatek-shell-v3";
+const SHELL_ASSETS = [
+  "/",
+  "/offline",
+  "/login",
+  "/app",
+  "/app/pos",
+  "/app/transaksi",
+  "/app/inventory",
+  "/app/sync-queue",
+  "/manifest.webmanifest",
+];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => {
-      return cache.addAll(SHELL_ASSETS);
+// Precache each shell page on install so it works offline right after an update,
+// without the user opening it first. Pages that redirect (for example /app when
+// logged out) are skipped, so a login redirect is never cached as a dashboard.
+// A failure for one page does not block the others.
+async function precacheShell() {
+  const cache = await caches.open(SHELL_CACHE);
+  const results = await Promise.all(
+    SHELL_ASSETS.map(async (url) => {
+      try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (response.ok && !response.redirected) {
+          await cache.put(url, response);
+          return true;
+        }
+      } catch {
+        // Offline during install: the page is cached later when visited online.
+      }
+      return false;
     }),
   );
+  // If nothing could be cached (for example the update was installed offline),
+  // fail the install so the previous worker and its cache stay in place.
+  if (!results.some(Boolean)) {
+    throw new Error("Shell precache failed; keeping previous service worker.");
+  }
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(precacheShell());
   self.skipWaiting();
 });
 

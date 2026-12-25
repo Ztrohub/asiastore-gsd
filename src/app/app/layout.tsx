@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/sidebar";
 import { InventorySyncBootstrap } from "@/features/inventory/components/inventory-sync-bootstrap";
 import { PosSyncBootstrap } from "@/features/pos/components/pos-sync-bootstrap";
+import { SessionScheduleGuard } from "@/features/pwa/session-schedule-guard";
 
 const SIDEBAR_STATE_COOKIE = "sidebar_state";
 
@@ -23,6 +24,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <SidebarProvider defaultOpen={defaultSidebarOpen}>
       <InventorySyncBootstrap />
       <PosSyncBootstrap />
+      <SessionScheduleGuard />
       <Sidebar
         className="border-r border-border bg-card"
         collapsible="offcanvas"
