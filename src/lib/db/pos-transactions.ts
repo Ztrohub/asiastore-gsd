@@ -89,8 +89,16 @@ export function getPosTransactionSyncTime(transaction: {
   return getEffectiveSyncDate(transaction).getTime();
 }
 
+function isShortIdConflict(error: PrismaClientKnownRequestError) {
+  return (
+    error.code === "P2002" &&
+    Array.isArray(error.meta?.target) &&
+    error.meta.target.includes("short_id")
+  );
+}
+
 export async function createPosTransactionBatch(transactions: PosTransactionBatchInput[]) {
-  const results: Array<{ id_transaksi: string; status: "acked" | "failed" }> = [];
+  const results: Array<{ id_transaksi: string; status: "acked" | "failed"; reason?: string }> = [];
 
   for (const tx of transactions) {
     try {
@@ -168,6 +176,12 @@ export async function createPosTransactionBatch(transactions: PosTransactionBatc
       results.push({ id_transaksi: tx.id_transaksi, status: "acked" });
     } catch (error) {
       if (error instanceof PrismaClientKnownRequestError) {
+        // Receipt number already used by another sale. The existing sale is not touched.
+        // The device gives this sale a new number and sends it again.
+        if (isShortIdConflict(error)) {
+          results.push({ id_transaksi: tx.id_transaksi, status: "failed", reason: "SHORT_ID_CONFLICT" });
+          continue;
+        }
         results.push({ id_transaksi: tx.id_transaksi, status: "failed" });
         continue;
       }

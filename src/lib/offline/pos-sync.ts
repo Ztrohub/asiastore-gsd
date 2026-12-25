@@ -4,8 +4,23 @@ import { getRetryableQueueByEntity, markAcked, markSendFailed, reviveFailedQueue
 import { syncPosTransactionsFromServer } from "@/lib/offline/pos-transaction-history";
 import { postPosTransactions } from "@/lib/offline/pos-sync-transport";
 import { InventorySyncTransportError } from "@/lib/offline/inventory-sync-transport";
+import { offlineDb } from "@/lib/offline/db";
+import { createPosShortId } from "@/lib/transactions/pos-transaction-id";
 
 let activePass: Promise<void> | null = null;
+
+// Replaces the receipt number in the queued payload and in the local sale record.
+// The sale keeps its id_transaksi, so the server upsert still matches the same sale.
+async function assignNewShortId(
+  queueId: number,
+  payload: { id_transaksi: string; client_timestamp: number; short_id?: string },
+) {
+  const newShortId = createPosShortId(new Date(payload.client_timestamp));
+  await offlineDb.syncQueue.update(queueId, {
+    deltaPayload: JSON.stringify({ ...payload, short_id: newShortId }),
+  });
+  await offlineDb.posTransactions.update(payload.id_transaksi, { short_id: newShortId });
+}
 
 function buildPosFailureMeta(error: unknown) {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
@@ -58,6 +73,14 @@ export async function runPosSyncPass() {
         const ack = result.results.find((item) => item.id_transaksi === payload.id_transaksi);
         if (ack?.status === "acked") {
           await markAcked(row.id);
+        } else if (ack?.reason === "SHORT_ID_CONFLICT") {
+          // Another sale already has this receipt number. Give this sale a new number
+          // and send it again. The server did not change the other sale.
+          await assignNewShortId(row.id, payload);
+          await markSendFailed(row.id, {
+            reason: "Nomor struk sudah dipakai. Nomor baru dibuat dan dikirim ulang.",
+            code: "SHORT_ID_CONFLICT",
+          });
         } else {
           const meta = {
             reason: "Server tidak mengonfirmasi transaksi POS.",
