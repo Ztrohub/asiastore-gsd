@@ -1,6 +1,12 @@
 "use client";
 
-import { getRetryableQueueByEntity, markAcked, markSendFailed, reviveFailedQueue } from "@/lib/offline/sync-queue";
+import {
+  getRetryableQueueByEntity,
+  markAcked,
+  markFailed,
+  markSendFailed,
+  reviveFailedQueue,
+} from "@/lib/offline/sync-queue";
 import { syncPosTransactionsFromServer } from "@/lib/offline/pos-transaction-history";
 import { postPosTransactions } from "@/lib/offline/pos-sync-transport";
 import { InventorySyncTransportError } from "@/lib/offline/inventory-sync-transport";
@@ -8,6 +14,33 @@ import { offlineDb } from "@/lib/offline/db";
 import { createPosShortId } from "@/lib/transactions/pos-transaction-id";
 
 let activePass: Promise<void> | null = null;
+
+// After this many refusals the row is marked failed. It stays in the queue and can be
+// sent again manually with retryPosSyncNow. No data is removed.
+const MAX_REJECTED_ATTEMPTS = 5;
+
+// Client errors that repeat the same way every time: the server says the request is invalid.
+// 401/403 (session), 408 and 429 (timeouts, rate limits) are temporary and keep retrying.
+function isPermanentRejection(error: unknown) {
+  if (!(error instanceof InventorySyncTransportError)) return false;
+  const status = error.status ?? 0;
+  if (status === 401 || status === 403 || status === 408 || status === 429) return false;
+  return status >= 400 && status < 500;
+}
+
+async function recordRejection(
+  row: { id?: number; attemptCount: number },
+  meta: { reason: string; code: string },
+) {
+  if (!row.id) return;
+  await markSendFailed(row.id, meta);
+  if (row.attemptCount + 1 >= MAX_REJECTED_ATTEMPTS) {
+    await markFailed(row.id, {
+      reason: "Ditolak server berulang kali. Periksa data lalu kirim ulang manual.",
+      code: "REJECTED_MAX_ATTEMPTS",
+    });
+  }
+}
 
 // Replaces the receipt number in the queued payload and in the local sale record.
 // The sale keeps its id_transaksi, so the server upsert still matches the same sale.
@@ -81,16 +114,28 @@ export async function runPosSyncPass() {
             reason: "Nomor struk sudah dipakai. Nomor baru dibuat dan dikirim ulang.",
             code: "SHORT_ID_CONFLICT",
           });
+        } else if (ack?.status === "failed") {
+          // The server looked at this sale and refused it. Repeating the same payload
+          // will not help, so count it as a rejection.
+          await recordRejection(row, {
+            reason: "Server menolak transaksi POS ini.",
+            code: "SERVER_REJECTED",
+          });
         } else {
           const meta = {
             reason: "Server tidak mengonfirmasi transaksi POS.",
             code: "ACK_MISSING",
           };
-          // Keep the row pending with backoff so it is retried automatically.
+          // No answer for this sale: keep it pending with backoff so it is retried.
           // Transaction upserts are idempotent by id_transaksi, so a resend is safe.
           await markSendFailed(row.id, meta);
         }
       } catch (error) {
+        if (isPermanentRejection(error)) {
+          await recordRejection(row, buildPosFailureMeta(error));
+          continue;
+        }
+        // Temporary problems (offline, 5xx, expired session, timeouts) keep retrying.
         await markSendFailed(row.id, buildPosFailureMeta(error));
       }
     }
