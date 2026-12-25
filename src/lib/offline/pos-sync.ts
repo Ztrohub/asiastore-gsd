@@ -19,13 +19,13 @@ let activePass: Promise<void> | null = null;
 // sent again manually with retryPosSyncNow. No data is removed.
 const MAX_REJECTED_ATTEMPTS = 5;
 
-// Client errors that repeat the same way every time: the server says the request is invalid.
-// 401/403 (session), 408 and 429 (timeouts, rate limits) are temporary and keep retrying.
+// Only the server saying the request format is invalid counts as a rejection (400, 422).
+// Everything else (offline, 401/403 session, 404, 408, 413, 429, 5xx) is temporary
+// and keeps retrying.
 function isPermanentRejection(error: unknown) {
   if (!(error instanceof InventorySyncTransportError)) return false;
   const status = error.status ?? 0;
-  if (status === 401 || status === 403 || status === 408 || status === 429) return false;
-  return status >= 400 && status < 500;
+  return status === 400 || status === 422;
 }
 
 async function recordRejection(
@@ -114,17 +114,19 @@ export async function runPosSyncPass() {
             reason: "Nomor struk sudah dipakai. Nomor baru dibuat dan dikirim ulang.",
             code: "SHORT_ID_CONFLICT",
           });
-        } else if (ack?.status === "failed") {
-          // The server looked at this sale and refused it. Repeating the same payload
-          // will not help, so count it as a rejection.
+        } else if (ack?.status === "failed" && ack.reason === "INVALID_DATA") {
+          // The sale data itself is invalid. Repeating the same payload will not help.
           await recordRejection(row, {
-            reason: "Server menolak transaksi POS ini.",
+            reason: "Data transaksi POS tidak valid menurut server.",
             code: "SERVER_REJECTED",
           });
         } else {
           const meta = {
-            reason: "Server tidak mengonfirmasi transaksi POS.",
-            code: "ACK_MISSING",
+            reason:
+              ack?.reason === "TEMPORARY_DB_ERROR"
+                ? "Database server sedang bermasalah. Akan dicoba ulang otomatis."
+                : "Server tidak mengonfirmasi transaksi POS.",
+            code: ack?.reason === "TEMPORARY_DB_ERROR" ? "SERVER_DB_ERROR" : "ACK_MISSING",
           };
           // No answer for this sale: keep it pending with backoff so it is retried.
           // Transaction upserts are idempotent by id_transaksi, so a resend is safe.

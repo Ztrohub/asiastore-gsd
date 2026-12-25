@@ -46,7 +46,7 @@ describe("createPosTransactionBatch receipt number conflicts", () => {
     ]);
   });
 
-  it("keeps other failures as plain failed without a reason", async () => {
+  it("reports a data problem (foreign key) as INVALID_DATA", async () => {
     transaction.mockRejectedValue(
       new PrismaClientKnownRequestError("Foreign key failed", {
         code: "P2003",
@@ -58,6 +58,23 @@ describe("createPosTransactionBatch receipt number conflicts", () => {
 
     const results = await createPosTransactionBatch([sale("uuid-x", "TRX-20261225-BBBBBB")]);
 
-    expect(results).toEqual([{ id_transaksi: "uuid-x", status: "failed" }]);
+    expect(results).toEqual([{ id_transaksi: "uuid-x", status: "failed", reason: "INVALID_DATA" }]);
+  });
+
+  it("reports a transaction conflict as TEMPORARY_DB_ERROR", async () => {
+    transaction.mockRejectedValue(
+      new PrismaClientKnownRequestError("Transaction write conflict", {
+        code: "P2034",
+        clientVersion: "test",
+        meta: {},
+      }),
+    );
+    const { createPosTransactionBatch } = await import("@/lib/db/pos-transactions");
+
+    const results = await createPosTransactionBatch([sale("uuid-y", "TRX-20261225-CCCCCC")]);
+
+    expect(results).toEqual([
+      { id_transaksi: "uuid-y", status: "failed", reason: "TEMPORARY_DB_ERROR" },
+    ]);
   });
 });

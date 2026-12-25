@@ -30,6 +30,7 @@ vi.mock("@/lib/offline/sync-queue", () => ({
   markSendFailed,
   reviveFailedQueue,
   reviveFailedInventoryQueue,
+  resetPendingRetryTimes: vi.fn(async () => 0),
 }));
 
 vi.mock("@/lib/offline/db", () => ({

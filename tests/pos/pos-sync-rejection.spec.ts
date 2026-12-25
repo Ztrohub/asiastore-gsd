@@ -13,6 +13,7 @@ vi.mock("@/lib/offline/sync-queue", () => ({
   markFailed,
   markSendFailed,
   reviveFailedQueue: vi.fn(),
+  resetPendingRetryTimes: vi.fn(async () => 0),
 }));
 
 vi.mock("@/lib/offline/pos-sync-transport", () => ({
@@ -90,8 +91,34 @@ describe("POS sync rejections", () => {
     expect(markFailed).not.toHaveBeenCalled();
   });
 
-  it("counts a sale the server explicitly refuses as a rejection", async () => {
+  it("counts a sale the server reports as invalid data", async () => {
     getRetryableQueueByEntity.mockResolvedValue([queueRow(4)]);
+    postPosTransactions.mockResolvedValue({
+      ok: true,
+      results: [{ id_transaksi: "tx-1", status: "failed", reason: "INVALID_DATA" }],
+    });
+    const { runPosSyncPass } = await import("@/lib/offline/pos-sync");
+    await runPosSyncPass();
+
+    expect(markSendFailed).toHaveBeenCalledWith(3, expect.objectContaining({ code: "SERVER_REJECTED" }));
+    expect(markFailed).toHaveBeenCalledWith(3, expect.objectContaining({ code: "REJECTED_MAX_ATTEMPTS" }));
+  });
+
+  it("keeps retrying a temporary database error no matter how many attempts", async () => {
+    getRetryableQueueByEntity.mockResolvedValue([queueRow(50)]);
+    postPosTransactions.mockResolvedValue({
+      ok: true,
+      results: [{ id_transaksi: "tx-1", status: "failed", reason: "TEMPORARY_DB_ERROR" }],
+    });
+    const { runPosSyncPass } = await import("@/lib/offline/pos-sync");
+    await runPosSyncPass();
+
+    expect(markSendFailed).toHaveBeenCalledWith(3, expect.objectContaining({ code: "SERVER_DB_ERROR" }));
+    expect(markFailed).not.toHaveBeenCalled();
+  });
+
+  it("does not count a failed ack without a reason as a rejection", async () => {
+    getRetryableQueueByEntity.mockResolvedValue([queueRow(50)]);
     postPosTransactions.mockResolvedValue({
       ok: true,
       results: [{ id_transaksi: "tx-1", status: "failed" }],
@@ -99,7 +126,7 @@ describe("POS sync rejections", () => {
     const { runPosSyncPass } = await import("@/lib/offline/pos-sync");
     await runPosSyncPass();
 
-    expect(markSendFailed).toHaveBeenCalledWith(3, expect.objectContaining({ code: "SERVER_REJECTED" }));
-    expect(markFailed).toHaveBeenCalledWith(3, expect.objectContaining({ code: "REJECTED_MAX_ATTEMPTS" }));
+    expect(markSendFailed).toHaveBeenCalledWith(3, expect.objectContaining({ code: "ACK_MISSING" }));
+    expect(markFailed).not.toHaveBeenCalled();
   });
 });
