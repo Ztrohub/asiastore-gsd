@@ -13,6 +13,7 @@ import { NetworkStatusBadge } from "@/components/app/network-status-badge";
 import { InventorySyncBootstrap } from "@/features/inventory/components/inventory-sync-bootstrap";
 import { PosSyncBootstrap } from "@/features/pos/components/pos-sync-bootstrap";
 import { SessionScheduleGuard } from "@/features/pwa/session-schedule-guard";
+import { LocalSessionGuard } from "@/features/pwa/local-session-guard";
 
 const SIDEBAR_STATE_COOKIE = "sidebar_state";
 
@@ -25,6 +26,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <InventorySyncBootstrap />
       <PosSyncBootstrap />
       <SessionScheduleGuard />
+      <LocalSessionGuard />
       <Sidebar
         className="border-r border-border bg-card"
         collapsible="offcanvas"
