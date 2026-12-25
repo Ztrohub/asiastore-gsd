@@ -1,11 +1,35 @@
+import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
+import { decodeSession, SESSION_COOKIE_NAME } from "@/lib/auth/server-session";
+import { prisma } from "@/lib/db/prisma";
 
 type PrintBody = {
   receiptText?: string;
-  bridgeUrl?: string;
 };
 
+// Only the bridge address from server settings is used. The client cannot choose
+// the destination, so this route cannot be used to reach other internal addresses.
+async function authorizeSession() {
+  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return null;
+  const session = decodeSession(token);
+  if (!session) return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: { id: true, isActive: true, role: true, passwordVersion: true },
+  });
+  if (!user || !user.isActive) return null;
+  if (user.passwordVersion !== session.passwordVersion || user.role !== session.role) return null;
+  return session;
+}
+
 export async function POST(request: NextRequest) {
+  const session = await authorizeSession();
+  if (!session) {
+    return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+  }
+
   let body: PrintBody;
   try {
     body = (await request.json()) as PrintBody;
@@ -18,8 +42,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, message: "Receipt kosong." }, { status: 400 });
   }
 
-  const bridgeUrl =
-    body.bridgeUrl?.trim() || process.env.PRINT_BRIDGE_URL?.trim();
+  const bridgeUrl = process.env.PRINT_BRIDGE_URL?.trim();
   if (!bridgeUrl) {
     return NextResponse.json({
       ok: true,
