@@ -4,7 +4,13 @@ import { Badge } from "@/components/ui/badge";
 import { useConnectivity } from "@/hooks/use-connectivity";
 
 export function NetworkStatusBadge() {
-  const { online } = useConnectivity();
+  const { online, sessionExpired } = useConnectivity();
 
-  return <Badge variant="secondary">{online ? "Online" : "Offline"}</Badge>;
+  if (!online) {
+    return <Badge variant="secondary">Offline</Badge>;
+  }
+  if (sessionExpired) {
+    return <Badge variant="destructive">Perlu login ulang</Badge>;
+  }
+  return <Badge variant="secondary">Online</Badge>;
 }
