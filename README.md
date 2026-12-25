@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Asiatek POS Web App
 
-## Getting Started
+Aplikasi Point of Sale (POS) untuk satu toko di Indonesia. Berjalan di browser desktop dan tablet, dengan data lokal (IndexedDB via Dexie) yang disinkronkan ke server saat koneksi kembali. Struk dicetak lewat print bridge ke printer thermal 58mm USB.
 
-First, run the development server:
+## Stack
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- Next.js 16 (App Router), React 19, TypeScript
+- Prisma dengan PostgreSQL
+- Dexie (IndexedDB) untuk penyimpanan offline
+- Vitest untuk unit test, Playwright untuk e2e
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Menjalankan di lokal
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Install dependency: `pnpm install` (postinstall akan menjalankan `prisma generate`).
+2. Buat file `.env` di root, minimal berisi:
+   - `DATABASE_URL` ke PostgreSQL
+   - `SESSION_SECRET` (string acak panjang untuk menandatangani cookie sesi)
+   - `PRINT_BRIDGE_URL` (opsional, alamat print bridge)
+   - `SEED_OWNER_USERNAME` dan `SEED_OWNER_PASSWORD` (opsional, untuk seed awal)
+3. Terapkan schema: `pnpm db:push`, atau `pnpm db:migrate` untuk database yang sudah memakai migration.
+4. Seed user awal: `pnpm db:seed`.
+5. Jalankan: `pnpm dev`, lalu buka http://localhost:3000.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Perintah penting
 
-## Learn More
+| Perintah | Fungsi |
+|---|---|
+| `pnpm dev` | Server development |
+| `pnpm build` / `pnpm start` | Build dan jalankan production |
+| `pnpm test` | Unit test (Vitest) |
+| `pnpm test:e2e` | Test end-to-end (Playwright) |
+| `pnpm lint` | ESLint untuk kode aplikasi |
+| `pnpm db:import:legacy-products` | Import produk dari data lama |
 
-To learn more about Next.js, take a look at the following resources:
+## Catatan produksi
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Database produksi sudah berisi data toko. Jangan jalankan `db:push` atau migration yang menghapus kolom atau tabel tanpa cadangan dan persetujuan.
+- `.env` tidak boleh di-commit dan tidak ikut masuk image Docker (lihat `.dockerignore`).
+- Deployment memakai `docker-compose.yml` atau `docker-compose.prod.yml`. Kredensial database sebaiknya dibaca dari `.env`, bukan ditulis langsung di file compose.
