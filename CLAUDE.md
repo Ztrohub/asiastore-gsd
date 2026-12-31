@@ -34,6 +34,7 @@ POS web offline-first untuk satu toko di Indonesia (1-3 perangkat aktif). Alur k
 - Stok boleh minus. Peringatan stok hanya bersifat lunak dan tidak boleh memblokir penjualan.
 - Barang masuk menimpa stok minus: stok -5 masuk 10 menjadi 10. Kelebihannya disimpan per baris di `correction`, supaya hapus transaksi mengembalikan stok ke -5.
 - Nama lain produk (`alternate_names`) hanya untuk pencarian. Transaksi dan struk memakai nama utama.
+- Pencarian barang (`src/lib/search`): barang yang semua katanya cocok tampil di atas, yang hanya mirip di bawah. Angka dan ukuran (1/6, R600, 5W) harus cocok apa adanya, toleransi salah ketik hanya untuk huruf.
 - Harga beli hanya boleh dilihat owner. API tidak mengirimnya ke kasir.
 - Stok unit kecil dan unit besar disimpan terpisah, tidak dikonversi otomatis.
 - Stok dan harga paket diturunkan dari komponennya. `stock_effect_snapshot` mencatat efek stok saat penjualan, supaya edit/hapus transaksi tetap benar walau resep berubah.
