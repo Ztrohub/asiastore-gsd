@@ -4,24 +4,54 @@ Migration versi ini hanya menambah: kolom `Product.catalog_updated_at`, `alterna
 
 ## Urutan
 
+Semua perintah dijalankan di server, di folder proyek, dalam satu terminal yang sama. Server hanya butuh Docker dan Git.
+
 1. Di setiap perangkat kasir, buka **Antrean Sinkron** dan tunggu sampai kosong.
-2. Cadangkan database production, lalu pastikan file cadangannya bisa dibaca:
+2. Isi `PROD_DATABASE_URL` di `.env` server dengan alamat database production, lalu ambil kode baru:
 
    ```bash
-   pg_dump --format=custom --file=asiastore.dump "<alamat database production>"
-   pg_restore --list asiastore.dump
+   git pull
    ```
 
-3. Isi `PROD_DATABASE_URL` di `.env` server dengan alamat database production.
-4. Jalankan migration **sebelum** aplikasi baru. Image Docker tidak menjalankannya sendiri:
+3. Baca alamat database dari `.env`. Baris kedua hanya menampilkan nama host dan database, tanpa password:
 
    ```bash
-   DATABASE_URL="<alamat database production>" pnpm exec prisma migrate status
-   DATABASE_URL="<alamat database production>" pnpm exec prisma migrate deploy
+   export DATABASE_URL="$(grep '^PROD_DATABASE_URL=' .env | cut -d= -f2- | tr -d '"\r')"
+   echo "${DATABASE_URL##*@}"
    ```
 
-   Bila `status` menyebut baseline belum diterapkan, ikuti dulu `prisma-production-migrate-baseline.md`.
-5. Naikkan aplikasi baru, lalu buka tiap perangkat saat online supaya versinya ikut baru.
+4. Cadangkan database. Lanjutkan hanya bila perintah kedua menampilkan daftar tabel:
+
+   ```bash
+   docker run --rm --add-host=host.docker.internal:host-gateway -v "$PWD:/backup" postgres:18-alpine pg_dump --format=custom --file=/backup/asiastore.dump "${DATABASE_URL%%\?*}"
+   docker run --rm -v "$PWD:/backup" postgres:18-alpine pg_restore --list /backup/asiastore.dump
+   ```
+
+   Pindahkan `asiastore.dump` ke tempat aman di luar folder proyek. Isinya data toko.
+
+5. Buat image untuk migration, lalu lihat statusnya. Perintah ini belum mengubah database:
+
+   ```bash
+   docker build --target builder -t asiastore-migrate .
+   docker run --rm --add-host=host.docker.internal:host-gateway -e DATABASE_URL asiastore-migrate pnpm exec prisma migrate status
+   ```
+
+   Yang belum diterapkan seharusnya hanya tiga migration berawalan `20261231`. Bila ada yang lain, berhenti. Bila baseline ikut disebut, ikuti dulu `prisma-production-migrate-baseline.md`.
+
+6. Jalankan migration **sebelum** aplikasi baru. Image aplikasi tidak menjalankannya sendiri:
+
+   ```bash
+   docker run --rm --add-host=host.docker.internal:host-gateway -e DATABASE_URL asiastore-migrate pnpm exec prisma migrate deploy
+   ```
+
+7. Naikkan aplikasi baru:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml up -d --build
+   docker logs --tail 20 asiastore-gsd
+   ```
+
+8. Buka tiap perangkat saat online supaya versinya ikut baru, lalu coba satu penjualan.
 
 Setelah versi baru jalan, setiap perangkat menghapus transaksi yang lebih tua dari 90 hari dari penyimpanannya sendiri, hanya bila server menjawab bahwa datanya sudah tersimpan. Database server tidak ikut dibersihkan.
 
