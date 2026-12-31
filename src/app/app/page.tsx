@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { LogoutIntentFlusher } from "@/components/auth/logout-intent-flusher";
-import { LogoutButton } from "@/components/auth/logout-button";
 import { DashboardOverview } from "@/features/dashboard/components/dashboard-overview";
 import { formatJakartaDateTime } from "@/features/format/datetime";
 import { decodeSession, SESSION_COOKIE_NAME } from "@/lib/auth/server-session";
@@ -38,17 +37,14 @@ export default async function AppShellPage() {
   return (
     <main className="flex w-full flex-1 flex-col gap-6 py-2 xl:gap-8" data-testid="app-main-content">
       <LogoutIntentFlusher />
-      <section className="grid gap-4 rounded-xl border border-border bg-card p-6 shadow-sm md:grid-cols-[1fr_auto] md:items-center">
+      <section className="grid gap-4 rounded-xl border border-border bg-card p-6 shadow-sm">
         <div>
           <p className="text-sm text-muted-foreground">Status sesi</p>
           <h1 className="mt-1 text-2xl font-semibold">Selamat datang, {user.username}</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Role: <span className="font-medium">{user.role}</span> | Login terakhir:{" "}
+            Peran: <span className="font-medium">{user.role === "OWNER" ? "Owner" : "Kasir"}</span> | Login terakhir:{" "}
             {formatJakartaDateTime(new Date(session.issuedAt))}
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <LogoutButton />
         </div>
       </section>
 

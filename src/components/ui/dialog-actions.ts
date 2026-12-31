@@ -8,8 +8,8 @@ type DialogActionVariant = "outline" | "solid";
 const dialogOutlineActionClass =
   "focus-visible:ring-0 focus-visible:border-border dark:focus-visible:border-input";
 const dialogSolidActionClass = "focus-visible:ring-0 focus-visible:border-transparent";
-const dialogSelectedOutlineActionClass = "border-white bg-primary/10 ring-2 ring-white hover:bg-primary/10";
-const dialogSelectedSolidActionClass = "border-white ring-2 ring-white";
+const dialogSelectedOutlineActionClass = "border-selected bg-primary/10 ring-2 ring-selected hover:bg-primary/10";
+const dialogSelectedSolidActionClass = "border-selected ring-2 ring-selected ring-offset-2 ring-offset-background";
 
 export function isDialogActionNavigationTarget(target: EventTarget | null) {
   const element = target instanceof HTMLElement ? target : null;

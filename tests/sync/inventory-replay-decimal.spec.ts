@@ -6,6 +6,7 @@ const findProduct = vi.fn();
 const updateProduct = vi.fn();
 const transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
   callback({
+    $queryRaw: vi.fn(async () => []),
     inventoryMutationEvent: {
       findUnique: findExistingEvent,
       createMany: createEvents,

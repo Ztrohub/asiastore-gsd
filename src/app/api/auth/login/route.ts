@@ -5,7 +5,15 @@ import {
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_SECONDS,
 } from "@/lib/auth/server-session";
+import {
+  clearLoginFailures,
+  getLoginBlockSeconds,
+  recordLoginFailure,
+} from "@/lib/auth/login-throttle";
 import { verifyPassword } from "@/lib/auth/password";
+
+// Never matches a password. It makes an unknown username take as long as a known one.
+const UNKNOWN_USER_HASH = `${"0".repeat(32)}:${"0".repeat(128)}`;
 
 type LoginRequestBody = {
   username?: string;
@@ -13,9 +21,14 @@ type LoginRequestBody = {
 };
 
 export async function POST(request: NextRequest) {
-  const body = (await request.json()) as LoginRequestBody;
-  const username = body.username?.trim();
-  const password = body.password ?? "";
+  let body: LoginRequestBody | null;
+  try {
+    body = (await request.json()) as LoginRequestBody | null;
+  } catch {
+    body = null;
+  }
+  const username = typeof body?.username === "string" ? body.username.trim() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
 
   if (!username || !password) {
     return NextResponse.json(
@@ -24,30 +37,38 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const user = await prisma.user.findUnique({ where: { username } });
-  if (!user || !user.isActive) {
+  const address =
+    request.headers.get("x-forwarded-for") ?? request.headers.get("x-real-ip") ?? null;
+  const blockedSeconds = getLoginBlockSeconds(username, address ?? "");
+  if (blockedSeconds > 0) {
     return NextResponse.json(
-      { ok: false, message: "Akun tidak ditemukan atau tidak aktif." },
-      { status: 401 },
+      {
+        ok: false,
+        message: `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(blockedSeconds / 60)} menit.`,
+      },
+      { status: 429, headers: { "Retry-After": String(blockedSeconds) } },
     );
   }
 
-  const valid = await verifyPassword(password, user.passwordHash);
-  if (!valid) {
+  const user = await prisma.user.findUnique({ where: { username } });
+  // The same answer for an unknown name, an inactive account and a wrong password, so the
+  // login form does not reveal which usernames exist.
+  const valid = await verifyPassword(password, user?.passwordHash ?? UNKNOWN_USER_HASH);
+  if (!user || !user.isActive || !valid) {
+    recordLoginFailure(username, address ?? "");
     return NextResponse.json(
       { ok: false, message: "Username atau password tidak valid." },
       { status: 401 },
     );
   }
 
+  clearLoginFailures(username, address ?? "");
+
   await prisma.loginAudit.create({
     data: {
       userId: user.id,
       isOffline: false,
-      ipAddress:
-        request.headers.get("x-forwarded-for") ??
-        request.headers.get("x-real-ip") ??
-        null,
+      ipAddress: address,
       userAgent: request.headers.get("user-agent"),
     },
   });

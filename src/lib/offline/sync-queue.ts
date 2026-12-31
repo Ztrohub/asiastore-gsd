@@ -183,6 +183,19 @@ export async function requeueSyncItem(id: number, now = Date.now()) {
   return true;
 }
 
+const ACKED_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
+
+// Removes queue rows the server confirmed more than 7 days ago. The sales, products and
+// stock events themselves stay. Pending and failed rows are never removed.
+export async function purgeAckedQueue(now = Date.now()) {
+  const cutoff = now - ACKED_RETENTION_MS;
+  return offlineDb.syncQueue
+    .where("status")
+    .equals("acked")
+    .and((row) => (row.lastAttemptAt ?? row.createdAt) < cutoff)
+    .delete();
+}
+
 function formatRetryTime(timestamp: number) {
   return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
@@ -201,15 +214,15 @@ export function resolveUnsyncedQueueReason(row: SyncQueueRecord, now = Date.now(
   }
   if (row.status === "failed") {
     if (row.attemptCount === 0) {
-      return "Gagal sinkronisasi (data lama tanpa detail error). Gunakan tombol Retry untuk coba ulang.";
+      return "Gagal sinkronisasi (data lama tanpa detail error). Gunakan tombol Kirim ulang.";
     }
     return "Sinkronisasi gagal dan memerlukan pengecekan manual.";
   }
   if (row.nextRetryAt > now && row.attemptCount > 0) {
-    return `Menunggu retry otomatis berikutnya pada ${formatRetryTime(row.nextRetryAt)}.`;
+    return `Dicoba lagi otomatis pada ${formatRetryTime(row.nextRetryAt)}.`;
   }
   if (row.attemptCount > 0) {
-    return "Menunggu proses retry sinkronisasi.";
+    return "Menunggu dicoba ulang.";
   }
   return "Menunggu proses sinkronisasi awal.";
 }

@@ -11,13 +11,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatCurrencyIdr } from "@/features/format/currency";
+import { AlternateNames } from "@/features/inventory/components/alternate-names";
 import type { ProductRecord } from "@/lib/offline/db";
 import { formatQuantityForDisplay } from "@/lib/inventory/quantity";
 
 type Props = {
   packages: ProductRecord[];
   query: string;
-  onEdit: (pkg: ProductRecord) => void;
+  onEdit?: (pkg: ProductRecord) => void;
 };
 
 export function PackageTable({ packages, query, onEdit }: Props) {
@@ -64,14 +65,21 @@ export function PackageTable({ packages, query, onEdit }: Props) {
       <TableBody>
         {filteredPackages.map((pkg) => (
           <TableRow key={pkg.id_produk}>
-            <TableCell>{pkg.nama_produk}</TableCell>
+            <TableCell>
+              {pkg.nama_produk}
+              <AlternateNames product={pkg} />
+            </TableCell>
             <TableCell>{pkg.sku ?? "-"}</TableCell>
             <TableCell>{formatCurrencyIdr(pkg.harga_jual)}</TableCell>
             <TableCell>{formatQuantityForDisplay(pkg.stok_saat_ini)}</TableCell>
             <TableCell>
-              <Button onClick={() => onEdit(pkg)} size="sm" variant="outline">
-                Edit
-              </Button>
+              {onEdit ? (
+                <Button onClick={() => onEdit(pkg)} size="sm" variant="outline">
+                  Edit
+                </Button>
+              ) : (
+                "-"
+              )}
             </TableCell>
           </TableRow>
         ))}

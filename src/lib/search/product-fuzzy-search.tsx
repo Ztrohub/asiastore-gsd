@@ -6,6 +6,7 @@ type SearchableProduct = {
   product: ProductRecord;
   nama_produk: string;
   sku: string;
+  alternate_names: string[];
   nama_compact: string;
   nama_word_bag: string;
   sku_compact: string;
@@ -37,6 +38,7 @@ const FUSE_OPTIONS = {
   includeScore: true,
   keys: [
     { name: "nama_produk", weight: 0.72 },
+    { name: "alternate_names", weight: 0.72 },
     { name: "sku", weight: 0.14 },
     { name: "nama_compact", weight: 0.08 },
     { name: "nama_word_bag", weight: 0.04 },
@@ -74,6 +76,7 @@ function createSearchableProducts(products: ProductRecord[]) {
     product,
     nama_produk: product.nama_produk,
     sku: product.sku ?? "",
+    alternate_names: product.alternate_names ?? [],
     nama_compact: compactSearchText(product.nama_produk),
     nama_word_bag: buildWordBag(product.nama_produk),
     sku_compact: compactSearchText(product.sku),

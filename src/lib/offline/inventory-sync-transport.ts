@@ -45,6 +45,10 @@ type ProductSyncRecord = {
   allow_sell_in_large?: boolean;
   special_prices?: ProductSpecialPriceRecord[];
   updatedAt: number;
+  stock_mode?: "delta";
+  alternate_names?: string[];
+  harga_beli?: number | null;
+  harga_beli_unit_besar?: number | null;
 };
 
 export class InventorySyncTransportError extends Error {

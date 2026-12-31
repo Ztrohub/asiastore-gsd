@@ -9,7 +9,7 @@ import {
   resetPendingRetryTimes,
   reviveFailedQueue,
 } from "@/lib/offline/sync-queue";
-import { CONNECTIVITY_RESTORED_EVENT } from "@/lib/offline/connectivity-events";
+import { CONNECTIVITY_RESTORED_EVENT, QUEUE_CHANGED_EVENT } from "@/lib/offline/connectivity-events";
 import {
   InventorySyncTransportError,
   postInventoryDeltas,
@@ -91,6 +91,12 @@ function buildTransportFailureMeta(error: unknown) {
 
   if (error instanceof InventorySyncTransportError) {
     const status = error.status ?? 0;
+    if (status === 403) {
+      return {
+        reason: "Perubahan produk hanya bisa dikirim oleh owner. Login sebagai owner di perangkat ini.",
+        code: "OWNER_REQUIRED",
+      };
+    }
     if (AUTH_RETRYABLE_STATUSES.has(status)) {
       return {
         reason: "Sesi login tidak valid. Login ulang agar sinkronisasi dapat dilanjutkan.",
@@ -170,7 +176,49 @@ async function refreshSyncStatus() {
   };
 }
 
-async function runOnePass() {
+async function hasUnsentProductRow(id_produk: string) {
+  const rows = await offlineDb.syncQueue
+    .where("entityType")
+    .anyOf("inventory_product")
+    .toArray();
+  return rows.some((row) => row.entityId === id_produk && row.status !== "acked");
+}
+
+// Rows whose ack went missing stay pending with backoff, like POS rows.
+// Server replay dedupes by id_queue, so a resend cannot apply stock twice.
+async function sendMutationRow(queueId: number, deltaPayload: string) {
+  const event: InventorySyncEvent & { received_seq: number } = {
+    ...(JSON.parse(deltaPayload) as InventorySyncEvent),
+    received_seq: queueId,
+  };
+  const result = await postInventoryDeltas([event]);
+  const ack = result.results.find((item) => item.id_queue === event.id_queue);
+
+  if (ack?.status === "acked") {
+    await markAcked(queueId);
+    return;
+  }
+
+  if (ack?.reason === "PRODUCT_NOT_FOUND" && (await hasUnsentProductRow(event.id_produk))) {
+    await markSendFailed(queueId, {
+      reason: "Menunggu data produk terkirim lebih dulu.",
+      code: "PRODUCT_NOT_SYNCED",
+    });
+    return;
+  }
+
+  if (ack?.status === "failed" && NON_RETRYABLE_REASONS.has(ack.reason ?? "")) {
+    await failWithoutRetry(queueId, buildAckFailureMeta(ack.reason));
+    return;
+  }
+
+  await markSendFailed(queueId, {
+    reason: "Server belum mengonfirmasi mutasi. Akan dicoba ulang.",
+    code: "ACK_MISSING",
+  });
+}
+
+export async function runInventorySyncPass() {
   if (activePass) {
     return activePass;
   }
@@ -187,77 +235,21 @@ async function runOnePass() {
       minAttemptCount: MAX_ATTEMPTS,
     });
 
-    const productRows = await getRetryableQueueByEntity("inventory_product");
-    for (const row of productRows) {
-      if (!row.id) continue;
-      try {
-        const payload = JSON.parse(row.deltaPayload) as {
-          id_produk: string;
-          nama_produk: string;
-          sku?: string;
-          harga_jual: number;
-          harga_jual_unit_besar?: number;
-          stok_saat_ini: number;
-          stok_unit_besar_saat_ini?: number;
-          is_active: boolean;
-          is_marketplace?: boolean;
-          marketplace_product_name?: string;
-          marketplace_product_id?: string;
-          marketplace_sku_id?: string;
-          marketplace_large_product_id?: string;
-          marketplace_large_sku_id?: string;
-          unit_small_name?: string;
-          unit_large_name?: string;
-          unit_large_to_small?: number;
-          allow_buy_in_small?: boolean;
-          allow_buy_in_large?: boolean;
-          allow_sell_in_small?: boolean;
-          allow_sell_in_large?: boolean;
-          updatedAt: number;
-        };
-        await postProductUpserts([payload]);
-        await markAcked(row.id);
-      } catch (error) {
-        if (!shouldRetryTransportError(error)) {
-          await failWithoutRetry(row.id, buildTransportFailureMeta(error));
-          continue;
-        }
-        if (!isRuntimeOnline()) {
-          continue;
-        }
-        // Temporary problem: keep the row pending and retry with backoff.
-        await markSendFailed(row.id, buildTransportFailureMeta(error));
-      }
-    }
-
-    const rows = await getRetryableInventoryQueue();
+    // Send rows in the order they were saved. A product edit from an older app version
+    // carries absolute stock, so it must not overtake the sales made before it.
+    const rows = [
+      ...(await getRetryableQueueByEntity("inventory_product")),
+      ...(await getRetryableInventoryQueue()),
+    ].sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
     for (const row of rows) {
       if (!row.id) continue;
-      // Rows whose ack went missing stay pending with backoff, like POS rows.
-      // Server replay dedupes by id_queue, so a resend cannot apply stock twice.
       try {
-        const event = JSON.parse(row.deltaPayload) as InventorySyncEvent;
-        const eventWithSeq: InventorySyncEvent = {
-          ...event,
-          received_seq: row.id,
-        };
-        const result = await postInventoryDeltas([eventWithSeq as InventorySyncEvent & { received_seq: number }]);
-        const ack = result.results.find((item) => item.id_queue === eventWithSeq.id_queue);
-
-        if (ack?.status === "acked") {
+        if (row.entityType === "inventory_product") {
+          await postProductUpserts([JSON.parse(row.deltaPayload)]);
           await markAcked(row.id);
-          continue;
+        } else {
+          await sendMutationRow(row.id, row.deltaPayload);
         }
-
-        if (ack?.status === "failed" && NON_RETRYABLE_REASONS.has(ack.reason ?? "")) {
-          await failWithoutRetry(row.id, buildAckFailureMeta(ack.reason));
-          continue;
-        }
-
-        await markSendFailed(row.id, {
-          reason: "Server belum mengonfirmasi mutasi. Akan dicoba ulang.",
-          code: "ACK_MISSING",
-        });
       } catch (error) {
         if (!shouldRetryTransportError(error)) {
           await failWithoutRetry(row.id, buildTransportFailureMeta(error));
@@ -266,7 +258,6 @@ async function runOnePass() {
         if (!isRuntimeOnline()) {
           continue;
         }
-
         // Temporary problem: keep the row pending and retry with backoff.
         await markSendFailed(row.id, buildTransportFailureMeta(error));
       }
@@ -286,7 +277,7 @@ export function startInventorySyncLoop(params?: { intervalMs?: number }) {
 
   const run = () => {
     if (stopped) return;
-    runOnePass().catch(() => undefined);
+    runInventorySyncPass().catch(() => undefined);
   };
   // Connection came back: make pending rows due now and send them without waiting.
   const onRestored = () => {
@@ -299,6 +290,7 @@ export function startInventorySyncLoop(params?: { intervalMs?: number }) {
   run();
   window.addEventListener("online", onRestored);
   window.addEventListener(CONNECTIVITY_RESTORED_EVENT, onRestored);
+  window.addEventListener(QUEUE_CHANGED_EVENT, run);
   const timer = window.setInterval(run, intervalMs);
 
   return () => {
@@ -306,6 +298,7 @@ export function startInventorySyncLoop(params?: { intervalMs?: number }) {
     window.clearInterval(timer);
     window.removeEventListener("online", onRestored);
     window.removeEventListener(CONNECTIVITY_RESTORED_EVENT, onRestored);
+    window.removeEventListener(QUEUE_CHANGED_EVENT, run);
   };
 }
 
@@ -314,7 +307,7 @@ export async function retryInventorySyncNow() {
     entityTypes: [...TRACKED_ENTITY_TYPES],
     minAttemptCount: 0,
   });
-  await runOnePass();
+  await runInventorySyncPass();
 }
 
 export function getInventorySyncStatus() {

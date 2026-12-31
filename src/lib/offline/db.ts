@@ -73,6 +73,11 @@ export type ProductRecord = {
   sku?: string;
   harga_jual: number;
   harga_jual_unit_besar?: number;
+  // Other names the product is known by. Only used for searching, never printed.
+  alternate_names?: string[];
+  // Purchase prices. Only the owner may see them.
+  harga_beli?: number | null;
+  harga_beli_unit_besar?: number | null;
   stok_saat_ini: number;
   stok_unit_besar_saat_ini?: number;
   is_active: boolean;
@@ -134,6 +139,8 @@ export type PosTransactionRecord = {
   change_amount?: number;
   counts_for_cash: boolean;
   note?: string;
+  // Set by the server when the numbers of a synced sale do not add up.
+  review_reason?: string;
   is_deleted?: boolean;
   editedAt?: number;
   editedByUserId?: string;
@@ -144,6 +151,62 @@ export type PosTransactionRecord = {
   lines: PosTransactionLineRecord[];
   client_timestamp: number;
   createdAt: number;
+};
+
+// One cash drawer period for the store, from opening to closing.
+export type CashSessionRecord = {
+  id: string;
+  opened_at: number;
+  opened_by_user_id: string;
+  opened_by_username: string;
+  opening_cash: number;
+  closed_at?: number;
+  closed_by_user_id?: string;
+  closed_by_username?: string;
+  counted_cash?: number;
+  expected_cash?: number;
+  note?: string;
+};
+
+export type SupplierRecord = {
+  id: string;
+  name: string;
+  phone?: string;
+  updated_at: number;
+};
+
+export type StockReceiptItemRecord = {
+  id: string;
+  id_produk: string;
+  nama_produk: string;
+  unit: InventoryMutationUnit;
+  unit_label: string;
+  qty: number;
+  // Stock added on top of qty to cancel a negative stock at the time of receipt.
+  correction: number;
+  // Only the owner may see it.
+  harga_beli?: number | null;
+};
+
+// One delivery from a supplier. Its stock effect is qty + correction of every item.
+export type StockReceiptRecord = {
+  id: string;
+  supplier_id: string;
+  supplier_name: string;
+  // yyyy-mm-dd, Jakarta calendar date
+  received_date: string;
+  note?: string;
+  payment_status: "PAID" | "UNPAID";
+  paid_at?: number;
+  is_deleted: boolean;
+  created_by_user_id: string;
+  created_by_username: string;
+  edited_by_username?: string;
+  created_at: number;
+  updated_at: number;
+  // Last change of payment status or purchase prices, synced apart from the rest.
+  finance_updated_at?: number;
+  items: StockReceiptItemRecord[];
 };
 
 function normalizeInventoryMutationUnit(value: unknown): InventoryMutationUnit | undefined {
@@ -214,6 +277,9 @@ class LocalPosDatabase extends Dexie {
   inventoryMutationEvents!: EntityTable<InventoryMutationEventRecord, "id_queue">;
   products!: EntityTable<ProductRecord, "id_produk">;
   posTransactions!: EntityTable<PosTransactionRecord, "id_transaksi">;
+  cashSessions!: EntityTable<CashSessionRecord, "id">;
+  suppliers!: EntityTable<SupplierRecord, "id">;
+  stockReceipts!: EntityTable<StockReceiptRecord, "id">;
 
   constructor() {
     super("asiatek-pos-local-db");
@@ -298,6 +364,13 @@ class LocalPosDatabase extends Dexie {
         "id_produk, nama_produk, sku, product_kind, harga_jual, harga_jual_unit_besar, stok_saat_ini, stok_unit_besar_saat_ini, is_active, updatedAt",
       posTransactions:
         "id_transaksi, short_id, payment_method, counts_for_cash, is_deleted, client_timestamp, createdAt",
+    });
+    // Only adds a table. Tables not named here are kept as they are.
+    this.version(9).stores({ cashSessions: "id, opened_at" });
+    // Only adds tables.
+    this.version(10).stores({
+      suppliers: "id, name",
+      stockReceipts: "id, supplier_id, received_date",
     });
   }
 }

@@ -38,7 +38,7 @@ export function useReceiptPrinting() {
       const receiptText = buildReceiptText(settings, pendingTransaction);
       await printReceiptThroughBridge({ receiptText, settings });
       setPrintStatusType("success");
-      setPrintStatusMessage("Perintah print berhasil dikirim.");
+      setPrintStatusMessage("Struk berhasil dikirim ke printer.");
       const shouldAskForTransferCopy =
         receiptPromptVariant === "initial" && pendingTransaction.payment_method === "bank_transfer";
       if (shouldAskForTransferCopy) {
@@ -48,9 +48,9 @@ export function useReceiptPrinting() {
       setPendingTransaction(null);
       setReceiptPromptVariant("initial");
     } catch {
-      setPrintError("Print gagal. Silakan cek printer.");
+      setPrintError("Cetak gagal. Silakan cek printer.");
       setPrintStatusType("error");
-      setPrintStatusMessage("Print gagal. Cek printer atau print bridge.");
+      setPrintStatusMessage("Cetak gagal. Cek printer.");
     } finally {
       setPrinting(false);
     }
@@ -68,12 +68,12 @@ export function useReceiptPrinting() {
       const receiptText = buildReceiptText(settings, transaction);
       await printReceiptThroughBridge({ receiptText, settings });
       setPrintStatusType("success");
-      setPrintStatusMessage("Perintah print berhasil dikirim.");
+      setPrintStatusMessage("Struk berhasil dikirim ke printer.");
     } catch {
-      setPrintError("Print gagal. Silakan cek printer.");
+      setPrintError("Cetak gagal. Silakan cek printer.");
       setPrintStatusType("error");
-      setPrintStatusMessage("Print gagal. Cek printer atau print bridge.");
-      throw new Error("Print gagal. Silakan cek printer.");
+      setPrintStatusMessage("Cetak gagal. Cek printer.");
+      throw new Error("Cetak gagal. Silakan cek printer.");
     } finally {
       setPrinting(false);
     }

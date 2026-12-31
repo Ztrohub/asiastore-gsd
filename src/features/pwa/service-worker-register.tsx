@@ -1,8 +1,20 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
 export function ServiceWorkerRegister() {
+  const insideApp = usePathname().startsWith("/app");
+
+  useEffect(() => {
+    if (!insideApp || !("serviceWorker" in navigator) || process.env.NODE_ENV !== "production") {
+      return;
+    }
+    navigator.serviceWorker.ready
+      .then((registration) => registration.active?.postMessage("fill-missing-pages"))
+      .catch(() => undefined);
+  }, [insideApp]);
+
   useEffect(() => {
     if (!("serviceWorker" in navigator)) {
       return;

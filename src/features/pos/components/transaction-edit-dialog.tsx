@@ -3,6 +3,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RupiahInput } from "@/components/ui/rupiah-input";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +29,7 @@ import type { TransactionHistoryEditableInput } from "@/features/pos/lib/transac
 import { formatQuantityForDisplay, normalizeQuantityInput } from "@/lib/inventory/quantity";
 import type { InventoryMutationUnit, PosTransactionRecord, ProductRecord } from "@/lib/offline/db";
 import type { PosLinePricingSnapshot } from "@/lib/pricing/special-price";
+import { AlternateNames } from "@/features/inventory/components/alternate-names";
 import { createProductSearch } from "@/lib/search/product-fuzzy-search";
 
 type Props = {
@@ -142,8 +144,8 @@ function TransactionEditDialogDraft({
   const [note, setNote] = useState(() => transaction?.note ?? "");
   const [orderDiscount, setOrderDiscount] = useState(() => transaction?.order_discount ?? 0);
   const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>(() => transaction?.payment_method ?? "cash");
-  const [amountReceivedInput, setAmountReceivedInput] = useState(
-    () => String(transaction?.amount_received ?? transaction?.total_amount ?? 0),
+  const [amountReceivedInput, setAmountReceivedInput] = useState<number | null>(
+    () => transaction?.amount_received ?? transaction?.total_amount ?? 0,
   );
   const [query, setQuery] = useState("");
   const [qtyOpen, setQtyOpen] = useState(false);
@@ -180,7 +182,7 @@ function TransactionEditDialogDraft({
 
   const amountReceived =
     paymentMethod === "cash"
-      ? Math.max(0, Math.trunc(Number(amountReceivedInput || "0")))
+      ? (amountReceivedInput ?? 0)
       : undefined;
   const changeAmount =
     paymentMethod === "cash" ? Math.max(0, (amountReceived ?? totals.total) - totals.total) : 0;
@@ -255,7 +257,10 @@ function TransactionEditDialogDraft({
                       }}
                       type="button"
                     >
-                      <span>{result.product.nama_produk}</span>
+                      <span>
+                        {result.product.nama_produk}
+                        <AlternateNames product={result.product} />
+                      </span>
                       <span>{formatCurrencyIdr(result.product.harga_jual)}</span>
                     </button>
                   ))}
@@ -355,10 +360,9 @@ function TransactionEditDialogDraft({
                 {paymentMethod === "cash" ? (
                   <label className="mt-3 block space-y-1 text-sm">
                     <span>Jumlah dibayar</span>
-                    <Input
+                    <RupiahInput
                       disabled={isDeleted}
-                      inputMode="numeric"
-                      onChange={(event) => setAmountReceivedInput(event.target.value)}
+                      onValueChange={setAmountReceivedInput}
                       value={amountReceivedInput}
                     />
                   </label>
@@ -373,11 +377,10 @@ function TransactionEditDialogDraft({
               <div className="rounded-lg border border-border p-3">
                 <label className="block space-y-1 text-sm">
                   <span>Diskon transaksi</span>
-                  <Input
+                  <RupiahInput
                     disabled={isDeleted}
-                    inputMode="numeric"
-                    onChange={(event) => setOrderDiscount(Math.max(0, Math.trunc(Number(event.target.value || "0"))))}
-                    value={String(orderDiscount)}
+                    onValueChange={(value) => setOrderDiscount(value ?? 0)}
+                    value={orderDiscount}
                   />
                 </label>
 
@@ -413,13 +416,13 @@ function TransactionEditDialogDraft({
               </div>
 
               <div className="rounded-lg border border-border p-3 text-sm">
-                <p className="font-semibold">Audit</p>
+                <p className="font-semibold">Riwayat perubahan</p>
                 <p className="mt-2 text-muted-foreground">
-                  Edit terakhir: {transaction?.editedAt ? formatJakartaDateTime(transaction.editedAt) : "-"}
+                  Diedit: {transaction?.editedAt ? formatJakartaDateTime(transaction.editedAt) : "-"}
                   {transaction?.editedByUsername ? ` oleh ${transaction.editedByUsername}` : ""}
                 </p>
                 <p className="text-muted-foreground">
-                  Delete terakhir: {transaction?.deletedAt ? formatJakartaDateTime(transaction.deletedAt) : "-"}
+                  Dihapus: {transaction?.deletedAt ? formatJakartaDateTime(transaction.deletedAt) : "-"}
                   {transaction?.deletedByUsername ? ` oleh ${transaction.deletedByUsername}` : ""}
                 </p>
               </div>
@@ -446,7 +449,7 @@ function TransactionEditDialogDraft({
                   type="button"
                   variant={isDeleted ? "outline" : "destructive"}
                 >
-                  {isDeleted ? "Aktifkan kembali" : "Delete transaksi"}
+                  {isDeleted ? "Aktifkan kembali" : "Hapus transaksi"}
                 </Button>
               </div>
             </div>
@@ -569,8 +572,8 @@ function TransactionEditDialogDraft({
       />
 
       <PosRemoveDialog
-        confirmLabel="Delete transaksi"
-        description="Transaksi tidak dihapus dari database, tetapi akan diberi flag terhapus."
+        confirmLabel="Hapus transaksi"
+        description="Transaksi tidak dihapus dari database, hanya ditandai terhapus dan bisa diaktifkan kembali."
         onClose={() => setConfirmAction(null)}
         onConfirm={() => {
           if (!transaction) return;
@@ -578,7 +581,7 @@ function TransactionEditDialogDraft({
           setConfirmAction(null);
         }}
         open={confirmAction === "delete"}
-        title="Delete transaksi?"
+        title="Hapus transaksi?"
       />
 
       <PosRemoveDialog

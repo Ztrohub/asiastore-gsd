@@ -31,8 +31,8 @@ async function mockTransactionAndProductData(page: Page) {
             counts_for_cash: true,
             note: "transaksi uji responsif",
             is_deleted: false,
-            client_timestamp: "2026-06-09T10:00:00.000Z",
-            createdAt: "2026-06-09T10:00:00.000Z",
+            client_timestamp: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
             lines: [
               {
                 id_produk: "prod-1",
@@ -100,7 +100,7 @@ async function openEditDialog(page: Page) {
 
 async function assertActionFooterVisible(page: Page) {
   const saveButton = page.getByRole("button", { name: "Simpan perubahan" });
-  const deleteButton = page.getByRole("button", { name: "Delete transaksi" });
+  const deleteButton = page.getByRole("button", { name: "Hapus transaksi" });
   const closeButton = page.getByRole("button", { name: "Tutup" });
 
   await expect(saveButton).toBeVisible();
@@ -115,7 +115,7 @@ async function assertActionFooterVisible(page: Page) {
       node.textContent?.trim() === "Simpan perubahan",
     );
     const deleteButton = Array.from(document.querySelectorAll("button")).find((node) =>
-      node.textContent?.trim() === "Delete transaksi",
+      node.textContent?.trim() === "Hapus transaksi",
     );
     const closeButton = Array.from(document.querySelectorAll("button")).find((node) =>
       node.textContent?.trim() === "Tutup",

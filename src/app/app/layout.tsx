@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import { cookies } from "next/headers";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AppNav } from "@/components/app/app-nav";
+import { SidebarUser } from "@/components/app/sidebar-user";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
@@ -38,6 +40,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <SidebarContent className="p-4">
           <AppNav />
         </SidebarContent>
+        <SidebarFooter className="border-t border-border p-4">
+          <SidebarUser />
+        </SidebarFooter>
       </Sidebar>
 
       <SidebarInset className="min-h-screen bg-background">
@@ -48,7 +53,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           >
             <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <SidebarTrigger className="shrink-0" data-testid="app-shell-sidebar-trigger" />
-              <p className="truncate text-sm font-semibold uppercase tracking-[0.15em]">
+              <p className="truncate text-sm font-semibold uppercase tracking-[0.15em] md:hidden">
                 Asiatek POS
               </p>
               <NetworkStatusBadge />

@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { posDialogClass } from "@/features/pos/lib/dialog-size";
 import { formatCurrencyIdr } from "@/features/format/currency";
 import type { ReceiptPromptVariant } from "@/features/pos/hooks/use-receipt-printing";
 import type { PosTransactionRecord } from "@/lib/offline/db";
@@ -45,12 +46,12 @@ export function PosReceiptPrompt({
   const isCopyConfirm = variant === "copy-confirm";
   const showChangeAmount = variant === "initial" && transaction?.payment_method === "cash";
   const changeAmount = Math.max(0, transaction?.change_amount ?? 0);
-  const title = isCopyConfirm ? "Print copy nota?" : "Cetak receipt?";
+  const title = isCopyConfirm ? "Cetak salinan struk?" : "Cetak struk?";
   const description = isCopyConfirm
-    ? "Nota transfer pertama sudah tercetak. Print copy kedua?"
+    ? "Struk transfer pertama sudah tercetak. Cetak salinan kedua?"
     : "Transaksi sudah tersimpan. Cetak sekarang atau lewati.";
   const skipLabel = isCopyConfirm ? "Tidak" : "Lewati";
-  const printLabel = isCopyConfirm ? "Ya, print copy" : "Print";
+  const printLabel = isCopyConfirm ? "Ya, cetak salinan" : "Cetak";
 
   const submit = async () => {
     if (selectedAction === "print") {
@@ -63,6 +64,7 @@ export function PosReceiptPrompt({
   return (
     <Dialog onOpenChange={(state) => !state && onSkip()} open={open}>
       <DialogContent
+        className={posDialogClass}
         onKeyDown={(event) => {
           if (
             (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
@@ -86,14 +88,14 @@ export function PosReceiptPrompt({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {showChangeAmount ? (
-          <div className="rounded-lg border border-white bg-primary/10 px-4 py-5 text-center">
-            <p className="text-sm font-medium text-muted-foreground">Kembalian customer</p>
+          <div className="rounded-lg border border-selected bg-primary/10 px-4 py-5 text-center">
+            <p className="text-base 2xl:text-lg font-medium text-muted-foreground">Kembalian pelanggan</p>
             <p className="mt-2 text-4xl font-semibold tracking-tight sm:text-5xl" data-testid="receipt-change-amount">
               {formatCurrencyIdr(changeAmount)}
             </p>
           </div>
         ) : null}
-        {printError ? <p className="text-sm text-destructive">{printError}</p> : null}
+        {printError ? <p className="text-base 2xl:text-lg text-destructive">{printError}</p> : null}
         <DialogFooter>
           <Button
             className={getDialogActionButtonClass({

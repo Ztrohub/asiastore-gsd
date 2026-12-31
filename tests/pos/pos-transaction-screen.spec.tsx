@@ -169,7 +169,7 @@ describe("pos transaction screen contract", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Halaman sebelumnya" }));
     fireEvent.click(screen.getByRole("button", { name: "Halaman berikutnya" }));
-    fireEvent.click(screen.getByRole("button", { name: "Refresh transaksi" }));
+    fireEvent.click(screen.getByRole("button", { name: "Muat ulang transaksi" }));
 
     expect(goToPreviousPage).toHaveBeenCalledTimes(1);
     expect(goToNextPage).toHaveBeenCalledTimes(1);
@@ -179,7 +179,7 @@ describe("pos transaction screen contract", () => {
   it("shows print and edit actions and marks deleted transactions", () => {
     render(<PosTransactionsScreen />);
 
-    expect(screen.getByRole("button", { name: "Print ulang transaksi TRX-001" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cetak ulang transaksi TRX-001" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit transaksi TRX-001" })).toBeInTheDocument();
     expect(screen.getByText("Terhapus")).toBeInTheDocument();
   });
@@ -276,17 +276,17 @@ describe("pos transaction screen contract", () => {
     render(<PosTransactionsScreen />);
 
     await user.click(screen.getByRole("button", { name: "Edit transaksi TRX-001" }));
-    await user.click(screen.getByRole("button", { name: "Delete transaksi" }));
+    await user.click(screen.getByRole("button", { name: "Hapus transaksi" }));
 
-    const deleteDialog = await screen.findByRole("dialog", { name: "Delete transaksi?" });
-    await user.click(within(deleteDialog).getByRole("button", { name: "Delete transaksi" }));
+    const deleteDialog = await screen.findByRole("dialog", { name: "Hapus transaksi?" });
+    await user.click(within(deleteDialog).getByRole("button", { name: "Hapus transaksi" }));
 
     await waitFor(() => expect(softDeleteTransaction).toHaveBeenCalledWith("tx-remote-1"));
     expect(await screen.findByText("Transaksi berhasil dinonaktifkan.")).toBeInTheDocument();
     expect(await screen.findByText(/Transaksi ini sedang dinonaktifkan/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Aktifkan kembali" })).toBeInTheDocument();
     expect(screen.getByLabelText("Catatan transaksi")).toBeDisabled();
-    expect(screen.getByText(/Delete terakhir: .* oleh owner-delete/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dihapus: .* oleh owner-delete/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Aktifkan kembali" }));
 

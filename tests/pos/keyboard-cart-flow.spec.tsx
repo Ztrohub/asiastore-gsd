@@ -82,7 +82,7 @@ describe("pos keyboard cart flow", () => {
     const user = userEvent.setup();
     render(<PosScreen />);
 
-    const search = screen.getByLabelText("Global Search");
+    const search = screen.getByLabelText("Cari produk");
     await user.keyboard("kopi");
     expect(search).toHaveValue("kopi");
     await user.keyboard("{Enter}");
@@ -121,6 +121,27 @@ describe("pos keyboard cart flow", () => {
     expect(cartRow).toHaveTextContent(/5\s*x\s*Rp\s*12\.000/);
   });
 
+  it("opens the edit dialog when a cart item is clicked, and the keyboard still works after closing", async () => {
+    const user = userEvent.setup();
+    render(<PosScreen />);
+
+    await user.keyboard("{Enter}");
+    await screen.findByLabelText("Qty");
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByTestId("cart-row-0"));
+    expect(await screen.findByText("Edit Item Keranjang")).toBeInTheDocument();
+    expect(screen.getByTestId("cart-row-0")).toHaveAttribute("data-active", "true");
+
+    await user.click(screen.getByRole("button", { name: "Batal" }));
+    expect(screen.queryByText("Edit Item Keranjang")).not.toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("Edit Item Keranjang")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.keyboard("kopi");
+    expect(screen.getByLabelText("Cari produk")).toHaveValue("kopi");
+  });
+
   it("supports choosing large unit with keyboard in qty dialog", async () => {
     const user = userEvent.setup();
     render(<PosScreen />);
@@ -140,7 +161,7 @@ describe("pos keyboard cart flow", () => {
     const user = userEvent.setup();
     render(<PosScreen />);
 
-    const search = screen.getByLabelText("Global Search");
+    const search = screen.getByLabelText("Cari produk");
     await user.type(search, "tidak-ada");
 
     expect(screen.getByText("Produk tidak ditemukan")).toBeInTheDocument();
@@ -174,7 +195,7 @@ describe("pos keyboard cart flow", () => {
     const user = userEvent.setup();
     render(<PosScreen />);
 
-    const search = screen.getByLabelText("Global Search");
+    const search = screen.getByLabelText("Cari produk");
     await user.click(search);
     await user.keyboard("{Enter}");
     await user.keyboard("{Enter}");
@@ -286,10 +307,10 @@ describe("pos keyboard cart flow", () => {
     render(<PosScreen />);
 
     const summaryPanel = screen.getByTestId("transaction-summary-panel");
-    const search = screen.getByLabelText("Global Search");
+    const search = screen.getByLabelText("Cari produk");
     const noteInput = within(summaryPanel).getByTestId("transaction-note");
     const discountInput = within(summaryPanel).getByTestId("order-discount-input");
-    const voidButton = within(summaryPanel).getByRole("button", { name: "Void (F10)" });
+    const voidButton = within(summaryPanel).getByRole("button", { name: "Kosongkan (F10)" });
 
     expect(voidButton).toBeDisabled();
     expect(voidButton).toHaveClass("bg-destructive");
@@ -303,20 +324,20 @@ describe("pos keyboard cart flow", () => {
     expect(voidButton).toBeEnabled();
     await user.click(voidButton);
 
-    expect(screen.getByText("Void transaksi?")).toBeInTheDocument();
+    expect(screen.getByText("Kosongkan transaksi?")).toBeInTheDocument();
     expect(
       screen.getByText("Semua item, diskon, dan catatan transaksi akan dihapus."),
     ).toBeInTheDocument();
     expect(screen.getByText("Kopi Susu (pcs)")).toBeInTheDocument();
     expect(noteInput).toHaveValue("Batalkan transaksi ini");
-    expect(discountInput).toHaveValue("1000");
+    expect(discountInput).toHaveValue("1.000");
 
     await user.click(screen.getByRole("button", { name: "Batal" }));
-    expect(screen.queryByText("Void transaksi?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Kosongkan transaksi?")).not.toBeInTheDocument();
     expect(screen.getByText("Kopi Susu (pcs)")).toBeInTheDocument();
 
     await user.click(voidButton);
-    await user.click(screen.getByRole("button", { name: "Void transaksi" }));
+    await user.click(screen.getByRole("button", { name: "Kosongkan" }));
 
     expect(screen.getByText("Belum ada item.")).toBeInTheDocument();
     expect(screen.getByTestId("cart-total")).toHaveTextContent(/Rp\s*0/);
@@ -330,19 +351,19 @@ describe("pos keyboard cart flow", () => {
     const user = userEvent.setup();
     render(<PosScreen />);
 
-    const search = screen.getByLabelText("Global Search");
+    const search = screen.getByLabelText("Cari produk");
     await user.keyboard("{Enter}");
     await user.keyboard("{Enter}");
 
     expect(screen.getByText("Kopi Susu (pcs)")).toBeInTheDocument();
     await user.keyboard("{F10}");
 
-    expect(screen.getByText("Void transaksi?")).toBeInTheDocument();
+    expect(screen.getByText("Kosongkan transaksi?")).toBeInTheDocument();
     expect(screen.getByText("Kopi Susu (pcs)")).toBeInTheDocument();
     await user.keyboard("{Enter}");
 
     expect(screen.getByText("Belum ada item.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Void (F10)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Kosongkan (F10)" })).toBeDisabled();
     expect(search).toHaveFocus();
   });
 

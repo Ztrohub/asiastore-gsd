@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { LogOut } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { useConnectivity } from "@/hooks/use-connectivity";
 import { offlineDb } from "@/lib/offline/db";
@@ -44,11 +45,12 @@ export function LogoutButton() {
 
   return (
     <button
-      className={buttonVariants({ variant: "outline" })}
+      className={buttonVariants({ variant: "outline", size: "sm" })}
       disabled={pending}
       onClick={handleLogout}
       type="button"
     >
+      <LogOut aria-hidden />
       {pending ? "Keluar..." : "Keluar"}
     </button>
   );

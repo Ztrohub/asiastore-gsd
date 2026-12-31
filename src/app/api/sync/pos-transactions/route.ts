@@ -1,7 +1,5 @@
-import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { decodeSession, SESSION_COOKIE_NAME } from "@/lib/auth/server-session";
-import { prisma } from "@/lib/db/prisma";
+import { authorizeSession } from "@/lib/auth/authorize";
 import {
   createPosTransactionBatch,
   getPosTransactionSyncTime,
@@ -11,67 +9,13 @@ import {
   parsePosTransactionSyncCursor,
   serializePosTransactionSyncCursor,
 } from "@/lib/sync/pos-transaction-sync-cursor";
-import type { StockEffectSnapshot } from "@/lib/offline/db";
-import type { PosLinePricingSnapshot } from "@/lib/pricing/special-price";
+import { isStorablePosTransaction } from "@/lib/sync/pos-transaction-validation";
 
 type Body = {
-  transactions?: Array<{
-    id_transaksi: string;
-    short_id: string;
-    kasir_user_id: string;
-    kasir_username: string;
-    payment_method: "cash" | "bank_transfer";
-    subtotal_amount: number;
-    item_discount: number;
-    order_discount: number;
-    total_amount: number;
-    amount_received?: number;
-    change_amount?: number;
-    counts_for_cash: boolean;
-    note?: string;
-    is_deleted?: boolean;
-    editedAt?: number;
-    editedByUserId?: string;
-    editedByUsername?: string;
-    deletedAt?: number;
-    deletedByUserId?: string;
-    deletedByUsername?: string;
-    client_timestamp: number;
-    lines: Array<{
-      id_produk: string;
-      nama_produk: string;
-      unit_price: number;
-      qty: number;
-      unit_mutasi?: "SMALL" | "LARGE";
-      unit_label?: string;
-      line_discount: number;
-      line_total: number;
-      pricing_snapshot?: PosLinePricingSnapshot;
-      stock_effect_snapshot?: StockEffectSnapshot;
-    }>;
-  }>;
+  transactions?: unknown[];
 };
 
-async function authorizeSession() {
-  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  if (!token) {
-    return null;
-  }
-  const session = decodeSession(token);
-  if (!session) {
-    return null;
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { id: true, isActive: true, role: true, passwordVersion: true },
-  });
-  if (!user || !user.isActive || user.role !== session.role || user.passwordVersion !== session.passwordVersion) {
-    return null;
-  }
-
-  return session;
-}
+const MAX_TRANSACTIONS_PER_BATCH = 200;
 
 function parseCursor(request: NextRequest) {
   const rawCursor = request.nextUrl.searchParams.get("cursor");
@@ -134,6 +78,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, results: [], message: "Transactions wajib diisi." }, { status: 400 });
   }
 
-  const results = await createPosTransactionBatch(body.transactions);
+  if (body.transactions.length > MAX_TRANSACTIONS_PER_BATCH) {
+    return NextResponse.json({ ok: false, results: [], message: "Terlalu banyak transaksi." }, { status: 413 });
+  }
+
+  // One broken row must not stop the other sales in the same request.
+  const invalid = body.transactions.filter((item) => !isStorablePosTransaction(item));
+  const results = [
+    ...(await createPosTransactionBatch(body.transactions.filter(isStorablePosTransaction))),
+    ...invalid.map((item) => ({
+      id_transaksi: String((item as { id_transaksi?: unknown } | null)?.id_transaksi ?? ""),
+      status: "failed" as const,
+      reason: "INVALID_DATA",
+    })),
+  ];
   return NextResponse.json({ ok: true, results });
 }

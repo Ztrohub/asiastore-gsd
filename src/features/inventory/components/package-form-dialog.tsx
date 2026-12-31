@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { ProductRecord } from "@/lib/offline/db";
+import { AlternateNames } from "@/features/inventory/components/alternate-names";
+import { parseAlternateNames } from "@/lib/inventory/alternate-names";
 import {
   createProductSearch,
   getProductMatchIndices,
@@ -29,6 +31,7 @@ type ExistingPackageItem = NonNullable<ProductRecord["package_items"]>[number];
 type SubmitPayload = {
   id_produk?: string;
   nama_produk: string;
+  alternate_names: string[];
   sku?: string;
   harga_jual: number;
   stok_saat_ini: number;
@@ -87,6 +90,7 @@ export function PackageFormDialog({
     [componentProducts],
   );
   const [namaPaket, setNamaPaket] = useState(editingPackage?.nama_produk ?? "");
+  const [namaLain, setNamaLain] = useState(editingPackage?.alternate_names?.join(", ") ?? "");
   const [sku, setSku] = useState(editingPackage?.sku ?? "");
   const [isMarketplace, setIsMarketplace] = useState(editingPackage?.is_marketplace ?? false);
   const [marketplaceProductName, setMarketplaceProductName] = useState(
@@ -210,6 +214,7 @@ export function PackageFormDialog({
       await onSubmit({
         id_produk: editingPackage?.id_produk,
         nama_produk: normalizedName,
+        alternate_names: parseAlternateNames(namaLain, normalizedName),
         sku: sku.trim() || undefined,
         harga_jual: 0,
         stok_saat_ini: 0,
@@ -249,6 +254,16 @@ export function PackageFormDialog({
                 id="package-name"
                 onChange={(event) => setNamaPaket(event.target.value)}
                 value={namaPaket}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium" htmlFor="package-alternate-names">
+                Nama lain (opsional, pisahkan dengan koma)
+              </label>
+              <Input
+                id="package-alternate-names"
+                onChange={(event) => setNamaLain(event.target.value)}
+                value={namaLain}
               />
             </div>
             <div className="space-y-1">
@@ -381,6 +396,7 @@ export function PackageFormDialog({
                                       result.product.nama_produk,
                                       getProductMatchIndices(result.matches, "nama_produk"),
                                     )}
+                                    <AlternateNames product={result.product} />
                                   </span>
                                   <span className="text-xs text-muted-foreground">
                                     {result.product.sku ?? "-"}

@@ -3,6 +3,7 @@ import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library";
 import { prisma } from "@/lib/db/prisma";
 import { normalizeStockEffectSnapshot, type StockEffectSnapshot } from "@/lib/offline/db";
 import { normalizePricingSnapshot, type PosLinePricingSnapshot } from "@/lib/pricing/special-price";
+import { findTransactionIssue } from "@/lib/sync/pos-transaction-validation";
 import { parsePosTransactionSyncCursor } from "@/lib/sync/pos-transaction-sync-cursor";
 
 export const POS_TRANSACTION_SYNC_BATCH_SIZE = 100;
@@ -114,6 +115,7 @@ export async function createPosTransactionBatch(transactions: PosTransactionBatc
   for (const tx of transactions) {
     try {
       const amountReceived = typeof tx.amount_received === "number" ? Math.trunc(tx.amount_received) : null;
+      const reviewReason = findTransactionIssue(tx);
       const changeAmount = typeof tx.change_amount === "number" ? Math.trunc(tx.change_amount) : null;
       await prisma.$transaction(async (trx) => {
         await trx.posTransaction.upsert({
@@ -139,6 +141,7 @@ export async function createPosTransactionBatch(transactions: PosTransactionBatc
             deletedByUserId: tx.deletedByUserId ?? null,
             deletedByUsername: tx.deletedByUsername ?? null,
             client_timestamp: new Date(tx.client_timestamp),
+            review_reason: reviewReason,
           },
           create: {
             id_transaksi: tx.id_transaksi,
@@ -162,6 +165,7 @@ export async function createPosTransactionBatch(transactions: PosTransactionBatc
             deletedByUserId: tx.deletedByUserId ?? null,
             deletedByUsername: tx.deletedByUsername ?? null,
             client_timestamp: new Date(tx.client_timestamp),
+            review_reason: reviewReason,
           },
         });
 
@@ -216,6 +220,65 @@ export async function listPosTransactions() {
   });
 }
 
+type TransactionRow = Prisma.PosTransactionGetPayload<{ include: { lines: true } }>;
+
+function toClientTransaction(row: TransactionRow) {
+  return {
+    id_transaksi: row.id_transaksi,
+    short_id: row.short_id,
+    kasir_user_id: row.kasir_user_id,
+    kasir_username: row.kasir_username,
+    payment_method: mapPaymentMethodFromDb(row.payment_method),
+    subtotal_amount: row.subtotal_amount,
+    item_discount: row.item_discount,
+    order_discount: row.order_discount,
+    total_amount: row.total_amount,
+    amount_received: row.amount_received ?? undefined,
+    change_amount: row.change_amount ?? undefined,
+    counts_for_cash: row.counts_for_cash,
+    note: row.note ?? undefined,
+    review_reason: row.review_reason ?? undefined,
+    is_deleted: row.is_deleted,
+    editedAt: row.editedAt ?? undefined,
+    editedByUserId: row.editedByUserId ?? undefined,
+    editedByUsername: row.editedByUsername ?? undefined,
+    deletedAt: row.deletedAt ?? undefined,
+    deletedByUserId: row.deletedByUserId ?? undefined,
+    deletedByUsername: row.deletedByUsername ?? undefined,
+    client_timestamp: row.client_timestamp,
+    createdAt: row.createdAt,
+    lines: row.lines.map((line) => ({
+      id_produk: line.id_produk,
+      nama_produk: line.nama_produk,
+      unit_price: line.unit_price,
+      qty: line.qty,
+      unit_mutasi: line.unit_mutasi ?? undefined,
+      unit_label: line.unit_label ?? undefined,
+      line_discount: line.line_discount,
+      line_total: line.line_total,
+      pricing_snapshot: deserializePricingSnapshot(line.pricing_snapshot),
+      stock_effect_snapshot: deserializeStockEffectSnapshot(line.stock_effect_snapshot),
+    })),
+  };
+}
+
+// Returns one row more than the page size when there is a next page.
+export async function listPosTransactionHistory(params: {
+  from: number;
+  to: number;
+  page: number;
+  pageSize: number;
+}) {
+  const rows = await prisma.posTransaction.findMany({
+    where: { client_timestamp: { gte: new Date(params.from), lte: new Date(params.to) } },
+    include: { lines: true },
+    orderBy: [{ client_timestamp: "desc" }, { id_transaksi: "desc" }],
+    skip: (params.page - 1) * params.pageSize,
+    take: params.pageSize + 1,
+  });
+  return rows.map(toClientTransaction);
+}
+
 export async function listPosTransactionsForSync(params?: { cursor?: string; limit?: number }) {
   const cursor = parsePosTransactionSyncCursor(params?.cursor);
   const limit = Math.max(1, Math.min(params?.limit ?? POS_TRANSACTION_SYNC_BATCH_SIZE, 250));
@@ -250,40 +313,5 @@ export async function listPosTransactionsForSync(params?: { cursor?: string; lim
   return orderedIds
     .map((id_transaksi) => rowsById.get(id_transaksi))
     .filter((row): row is (typeof rows)[number] => Boolean(row))
-    .map((row) => ({
-    id_transaksi: row.id_transaksi,
-    short_id: row.short_id,
-    kasir_user_id: row.kasir_user_id,
-    kasir_username: row.kasir_username,
-    payment_method: mapPaymentMethodFromDb(row.payment_method),
-    subtotal_amount: row.subtotal_amount,
-    item_discount: row.item_discount,
-    order_discount: row.order_discount,
-    total_amount: row.total_amount,
-    amount_received: row.amount_received ?? undefined,
-    change_amount: row.change_amount ?? undefined,
-    counts_for_cash: row.counts_for_cash,
-    note: row.note ?? undefined,
-    is_deleted: row.is_deleted,
-    editedAt: row.editedAt ?? undefined,
-    editedByUserId: row.editedByUserId ?? undefined,
-    editedByUsername: row.editedByUsername ?? undefined,
-    deletedAt: row.deletedAt ?? undefined,
-    deletedByUserId: row.deletedByUserId ?? undefined,
-    deletedByUsername: row.deletedByUsername ?? undefined,
-    client_timestamp: row.client_timestamp,
-    createdAt: row.createdAt,
-    lines: row.lines.map((line) => ({
-      id_produk: line.id_produk,
-      nama_produk: line.nama_produk,
-      unit_price: line.unit_price,
-      qty: line.qty,
-      unit_mutasi: line.unit_mutasi ?? undefined,
-      unit_label: line.unit_label ?? undefined,
-      line_discount: line.line_discount,
-      line_total: line.line_total,
-      pricing_snapshot: deserializePricingSnapshot(line.pricing_snapshot),
-      stock_effect_snapshot: deserializeStockEffectSnapshot(line.stock_effect_snapshot),
-    })),
-  }));
+    .map(toClientTransaction);
 }

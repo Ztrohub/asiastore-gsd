@@ -17,7 +17,7 @@ Aplikasi Point of Sale (POS) untuk satu toko di Indonesia. Berjalan di browser d
    - `SESSION_SECRET` (string acak panjang untuk menandatangani cookie sesi)
    - `PRINT_BRIDGE_URL` (opsional, alamat print bridge)
    - `SEED_OWNER_USERNAME` dan `SEED_OWNER_PASSWORD` (opsional, untuk seed awal)
-3. Terapkan schema: `pnpm db:push`, atau `pnpm db:migrate` untuk database yang sudah memakai migration.
+3. Terapkan schema: `pnpm exec prisma migrate deploy`.
 4. Seed user awal: `pnpm db:seed`.
 5. Jalankan: `pnpm dev`, lalu buka http://localhost:3000.
 
@@ -29,6 +29,7 @@ Aplikasi Point of Sale (POS) untuk satu toko di Indonesia. Berjalan di browser d
 | `pnpm build` / `pnpm start` | Build dan jalankan production |
 | `pnpm test` | Unit test (Vitest) |
 | `pnpm test:e2e` | Test end-to-end (Playwright) |
+| `pnpm test:e2e:offline` | Test offline: server dimatikan lalu dihidupkan lagi (jalankan `pnpm build` dulu) |
 | `pnpm lint` | ESLint untuk kode aplikasi |
 | `pnpm db:import:legacy-products` | Import produk dari data lama |
 
@@ -36,4 +37,5 @@ Aplikasi Point of Sale (POS) untuk satu toko di Indonesia. Berjalan di browser d
 
 - Database produksi sudah berisi data toko. Jangan jalankan `db:push` atau migration yang menghapus kolom atau tabel tanpa cadangan dan persetujuan.
 - `.env` tidak boleh di-commit dan tidak ikut masuk image Docker (lihat `.dockerignore`).
-- Deployment memakai `docker-compose.yml` atau `docker-compose.prod.yml`. Kredensial database sebaiknya dibaca dari `.env`, bukan ditulis langsung di file compose.
+- Deployment memakai `docker-compose.yml` atau `docker-compose.prod.yml`. `docker-compose.prod.yml` membaca alamat database dari `PROD_DATABASE_URL` di `.env` server, dan berhenti dengan pesan error bila belum diisi.
+- Urutan naik versi ada di `docs/deploy-production.md`.

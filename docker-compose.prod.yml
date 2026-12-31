@@ -15,7 +15,9 @@ services:
     env_file:
       - .env  # Automatically reads your local .env file when the container starts
     environment:
-      - DATABASE_URL=postgresql://asiastore_user:JelasLebihEnak45@10.0.1.10:5432/asiastore2
+      # Set PROD_DATABASE_URL in .env on the server. Without it compose stops with an error,
+      # so the app can never start against the wrong database.
+      - DATABASE_URL=${PROD_DATABASE_URL:?Isi PROD_DATABASE_URL di file .env}
     networks:
       - web-network
 

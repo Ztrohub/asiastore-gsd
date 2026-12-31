@@ -15,15 +15,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { posDialogClass } from "@/features/pos/lib/dialog-size";
 import { Input } from "@/components/ui/input";
-import type { InventoryMutationUnit } from "@/lib/offline/db";
+import type { InventoryMutationUnit, ProductRecord } from "@/lib/offline/db";
 import type { ProductSellUnitOption } from "@/features/pos/lib/product-units";
+import { getQtyStockWarning } from "@/features/pos/lib/stock-warning";
 import { formatCurrencyIdr } from "@/features/format/currency";
 
 type Props = {
   open: boolean;
   defaultQty?: string;
   productName?: string;
+  /** Isi untuk menampilkan peringatan stok. */
+  stockProduct?: ProductRecord;
   unitOptions: ProductSellUnitOption[];
   defaultUnitMutasi: InventoryMutationUnit;
   integerOnly?: boolean;
@@ -35,6 +39,7 @@ export function PosQtyDialog({
   open,
   defaultQty = "1",
   productName,
+  stockProduct,
   unitOptions,
   defaultUnitMutasi,
   integerOnly = false,
@@ -50,6 +55,7 @@ export function PosQtyDialog({
       defaultAction: "save",
     });
 
+  const stockWarning = getQtyStockWarning(stockProduct, unitMutasi, qty);
   const activeUnitIndex = Math.max(
     0,
     unitOptions.findIndex((item) => item.unit_mutasi === unitMutasi),
@@ -78,6 +84,7 @@ export function PosQtyDialog({
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open={open}>
       <DialogContent
+        className={posDialogClass}
         onKeyDown={(event) => {
           if (
             (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
@@ -103,13 +110,13 @@ export function PosQtyDialog({
 
         {unitOptions.length > 1 ? (
           <div className="space-y-1">
-            <p className="text-sm text-muted-foreground">Pilih unit</p>
+            <p className="text-base 2xl:text-lg text-muted-foreground">Pilih unit</p>
             <div className="grid grid-cols-2 gap-2">
               {unitOptions.map((unit) => (
                 <button
-                  className={`rounded border px-2 py-2 text-left text-sm transition ${
+                  className={`rounded border px-2 py-2 text-left text-base 2xl:text-lg transition ${
                     unit.unit_mutasi === unitMutasi
-                      ? "border-white bg-primary/10 ring-2 ring-white"
+                      ? "border-selected bg-primary/10 ring-2 ring-selected"
                       : "border-border hover:bg-muted"
                   }`}
                   key={unit.unit_mutasi}
@@ -117,7 +124,7 @@ export function PosQtyDialog({
                   type="button"
                 >
                   <p className="font-medium">{unit.unit_label}</p>
-                  <p className="text-xs text-muted-foreground">{formatCurrencyIdr(unit.unit_price)}</p>
+                  <p className="text-sm 2xl:text-base text-muted-foreground">{formatCurrencyIdr(unit.unit_price)}</p>
                 </button>
               ))}
             </div>
@@ -152,6 +159,11 @@ export function PosQtyDialog({
           ref={qtyInputRef}
           value={qty}
         />
+        {stockWarning ? (
+          <p className="text-base 2xl:text-lg text-destructive" data-testid="qty-stock-warning" role="status">
+            {stockWarning}
+          </p>
+        ) : null}
         <DialogFooter>
           <Button
             className={getDialogActionButtonClass({

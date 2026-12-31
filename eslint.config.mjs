@@ -12,9 +12,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Project tooling (GSD/Codex scripts and planning docs), not application code.
-    ".codex/**",
-    ".planning/**",
   ]),
 ]);
 

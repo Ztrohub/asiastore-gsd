@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   restoreTransactionHistory,
   softDeleteTransactionHistory,
@@ -8,7 +8,10 @@ import {
   type TransactionHistoryEditableInput,
 } from "@/features/pos/lib/transaction-history-update";
 import {
+  fetchPosTransactionsPage,
   getDefaultPosTransactionFilters,
+  isBeyondLocalHistory,
+  keepTransactionLocally,
   listLocalPosTransactionsPage,
   syncPosTransactionsFromServer,
 } from "@/lib/offline/pos-transaction-history";
@@ -24,16 +27,26 @@ export function usePosTransactions() {
   const [page, setPage] = useState(1);
   const [hasPreviousPage, setHasPreviousPage] = useState(false);
   const [hasNextPage, setHasNextPage] = useState(false);
+  const [historyIncomplete, setHistoryIncomplete] = useState(false);
   const [dateFrom, setDateFromState] = useState(defaults.dateFrom);
   const [dateTo, setDateToState] = useState(defaults.dateTo);
 
-  const loadLocalPage = useCallback(async () => {
-    const result = await listLocalPosTransactionsPage({
-      dateFrom,
-      dateTo,
-      page,
-      pageSize: DEFAULT_PAGE_SIZE,
-    });
+  // A slow answer for an earlier date or page must not replace a newer one.
+  const latestRequest = useRef(0);
+
+  const loadPage = useCallback(async () => {
+    latestRequest.current += 1;
+    const requestId = latestRequest.current;
+    const request = { dateFrom, dateTo, page, pageSize: DEFAULT_PAGE_SIZE };
+    // The device keeps the last 90 days. Older dates come from the server when online.
+    const isOld = isBeyondLocalHistory(request);
+    const remote =
+      isOld && navigator.onLine
+        ? await fetchPosTransactionsPage(request).catch(() => undefined)
+        : undefined;
+    const result = remote ?? (await listLocalPosTransactionsPage(request));
+    if (requestId !== latestRequest.current) return;
+    setHistoryIncomplete(isOld && !remote);
     setRows(result.rows);
     setHasPreviousPage(result.hasPreviousPage);
     setHasNextPage(result.hasNextPage);
@@ -45,17 +58,17 @@ export function usePosTransactions() {
       if (navigator.onLine) {
         await syncPosTransactionsFromServer();
       }
-      await loadLocalPage();
+      await loadPage();
     } finally {
       setSyncing(false);
     }
-  }, [loadLocalPage]);
+  }, [loadPage]);
 
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        await loadLocalPage();
+        await loadPage();
       } catch {
         // Keep best-effort local loading behavior.
       } finally {
@@ -68,7 +81,7 @@ export function usePosTransactions() {
     return () => {
       mounted = false;
     };
-  }, [loadLocalPage]);
+  }, [loadPage]);
 
   useEffect(() => {
     if (!navigator.onLine) {
@@ -113,31 +126,43 @@ export function usePosTransactions() {
     setPage((current) => current + 1);
   }, []);
 
+  // A row from older history must be on the device before it can be changed here.
+  const keepRowLocally = useCallback(
+    async (id_transaksi: string) => {
+      const row = rows.find((item) => item.id_transaksi === id_transaksi);
+      if (row) await keepTransactionLocally(row);
+    },
+    [rows],
+  );
+
   const updateTransaction = useCallback(
     async (input: TransactionHistoryEditableInput) => {
+      await keepRowLocally(input.id_transaksi);
       const result = await updateTransactionHistory(input);
-      await loadLocalPage();
+      await loadPage();
       return result;
     },
-    [loadLocalPage],
+    [keepRowLocally, loadPage],
   );
 
   const softDeleteTransaction = useCallback(
     async (id_transaksi: string) => {
+      await keepRowLocally(id_transaksi);
       const result = await softDeleteTransactionHistory(id_transaksi);
-      await loadLocalPage();
+      await loadPage();
       return result;
     },
-    [loadLocalPage],
+    [keepRowLocally, loadPage],
   );
 
   const restoreTransaction = useCallback(
     async (id_transaksi: string) => {
+      await keepRowLocally(id_transaksi);
       const result = await restoreTransactionHistory(id_transaksi);
-      await loadLocalPage();
+      await loadPage();
       return result;
     },
-    [loadLocalPage],
+    [keepRowLocally, loadPage],
   );
 
   return {
@@ -148,6 +173,7 @@ export function usePosTransactions() {
     pageSize: DEFAULT_PAGE_SIZE,
     hasPreviousPage,
     hasNextPage,
+    historyIncomplete,
     dateFrom,
     dateTo,
     setDateFrom,

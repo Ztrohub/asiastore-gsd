@@ -16,22 +16,29 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { RupiahInput } from "@/components/ui/rupiah-input";
+import { parseAlternateNames } from "@/lib/inventory/alternate-names";
 import type { ProductRecord } from "@/lib/offline/db";
 import {
   assertValidSpecialPriceRules,
   sortSpecialPriceRules,
   type ProductSpecialPriceRecord,
 } from "@/lib/pricing/special-price";
+import { roundStock } from "@/lib/inventory/quantity";
 import { parseRawPrice, useProductPriceInput } from "@/features/inventory/hooks/use-product-price-input";
 
 type SubmitPayload = {
   id_produk?: string;
   nama_produk: string;
+  alternate_names: string[];
+  harga_beli?: number | null;
+  harga_beli_unit_besar?: number | null;
   sku?: string;
   harga_jual: number;
   harga_jual_unit_besar?: number;
-  stok_saat_ini: number;
-  stok_unit_besar_saat_ini: number;
+  // Left out when the stock field was not changed, so an edit never resets stock.
+  stok_saat_ini?: number;
+  stok_unit_besar_saat_ini?: number;
   is_active: boolean;
   is_marketplace: boolean;
   marketplace_product_name?: string;
@@ -56,6 +63,8 @@ type SpecialPriceDraft = {
 type Props = {
   open: boolean;
   editingProduct?: ProductRecord | null;
+  // Name already typed in a search box, used for a new product.
+  initialName?: string;
   onClose: () => void;
   onSubmit: (payload: SubmitPayload) => Promise<void>;
 };
@@ -66,6 +75,11 @@ function createSpecialPriceDraft(rule?: ProductSpecialPriceRecord): SpecialPrice
     qty: rule ? (rule.qty_tenths / 10).toFixed(1) : "",
     harga: rule ? String(rule.harga) : "",
   };
+}
+
+function parseStockInput(value: string) {
+  const parsed = Number(value.trim().replace(",", ".") || "0");
+  return Number.isFinite(parsed) ? roundStock(parsed) : null;
 }
 
 function parseQtyTenths(value: string) {
@@ -105,9 +119,13 @@ function normalizeSpecialPriceDrafts(
   return normalizedRules;
 }
 
-export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: Props) {
+export function ProductFormDialog({ open, editingProduct, initialName = "", onClose, onSubmit }: Props) {
   const formRef = useRef<HTMLFormElement>(null);
-  const [namaProduk, setNamaProduk] = useState(editingProduct?.nama_produk ?? "");
+  const [namaProduk, setNamaProduk] = useState(editingProduct?.nama_produk ?? initialName);
+  const [namaLain, setNamaLain] = useState(editingProduct?.alternate_names?.join(", ") ?? "");
+  // undefined until touched, so a price this device does not know is never erased.
+  const [hargaBeli, setHargaBeli] = useState(editingProduct?.harga_beli);
+  const [hargaBeliBesar, setHargaBeliBesar] = useState(editingProduct?.harga_beli_unit_besar);
   const [sku, setSku] = useState(editingProduct?.sku ?? "");
   const [isMarketplace, setIsMarketplace] = useState(editingProduct?.is_marketplace ?? false);
   const [marketplaceProductName, setMarketplaceProductName] = useState(
@@ -152,12 +170,13 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
     event.preventDefault();
     setError(null);
 
-    const stokUnitKecil = Math.max(0, Math.trunc(Number(stokAwalUnitKecil) || 0));
-    const stokUnitBesar = Math.max(0, Math.trunc(Number(stokAwalUnitBesar) || 0));
+    const stokUnitKecil = parseStockInput(stokAwalUnitKecil);
+    const stokUnitBesar = parseStockInput(stokAwalUnitBesar);
     const normalizedSmallUnit = unitSmallName.trim();
     const normalizedLargeUnit = unitLargeName.trim();
     const hasLargeUnit = normalizedLargeUnit.length > 0;
     const parsedLargeFactor = hasLargeUnit ? Math.trunc(Number(unitLargeFactor) || 0) : undefined;
+    const nextStokUnitBesar = hasLargeUnit ? stokUnitBesar : 0;
     const finalAllowBuyInLarge = hasLargeUnit ? allowBuyInLarge : false;
     const finalAllowSellInLarge = hasLargeUnit ? allowSellInLarge : false;
     const finalAllowBuyInSmall = allowBuyInSmall || !finalAllowBuyInLarge;
@@ -166,6 +185,10 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
     const normalizedMarketplaceSkuId = marketplaceSkuId.trim();
     const normalizedMarketplaceLargeSkuId = marketplaceLargeSkuId.trim();
 
+    if (stokUnitKecil === null || nextStokUnitBesar === null) {
+      setError("Stok harus berupa angka, maksimal 1 angka desimal.");
+      return;
+    }
     if (!namaProduk.trim()) {
       setError("Data belum valid. Periksa field yang ditandai lalu coba lagi.");
       return;
@@ -227,7 +250,9 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
     }
 
     let specialPrices: ProductSpecialPriceRecord[];
+    let alternateNames: string[];
     try {
+      alternateNames = parseAlternateNames(namaLain, namaProduk);
       specialPrices = normalizeSpecialPriceDrafts(specialPriceDrafts, {
         allowSmall: finalAllowSellInSmall,
         allowLarge: finalAllowSellInLarge,
@@ -246,11 +271,18 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
       await onSubmit({
         id_produk: editingProduct?.id_produk,
         nama_produk: namaProduk,
+        alternate_names: alternateNames,
+        harga_beli: hargaBeli,
+        harga_beli_unit_besar: hargaBeliBesar,
         sku,
         harga_jual: smallPriceInput.numericValue,
         harga_jual_unit_besar: finalAllowSellInLarge ? largePriceInput.numericValue : undefined,
-        stok_saat_ini: stokUnitKecil,
-        stok_unit_besar_saat_ini: hasLargeUnit ? stokUnitBesar : 0,
+        stok_saat_ini:
+          editingProduct && stokUnitKecil === editingProduct.stok_saat_ini ? undefined : stokUnitKecil,
+        stok_unit_besar_saat_ini:
+          editingProduct && nextStokUnitBesar === (editingProduct.stok_unit_besar_saat_ini ?? 0)
+            ? undefined
+            : nextStokUnitBesar,
         is_active: isActive,
         is_marketplace: isMarketplace,
         marketplace_product_name: isMarketplace ? normalizedMarketplaceProductName : undefined,
@@ -267,6 +299,9 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
         special_prices: specialPrices,
       });
       setNamaProduk("");
+      setNamaLain("");
+      setHargaBeli(undefined);
+      setHargaBeliBesar(undefined);
       setSku("");
       setIsMarketplace(false);
       setMarketplaceProductName("");
@@ -345,6 +380,20 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
                       required
                       value={namaProduk}
                     />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium" htmlFor="nama-lain-produk">
+                      Nama lain (opsional, pisahkan dengan koma)
+                    </label>
+                    <Input
+                      id="nama-lain-produk"
+                      onChange={(event) => setNamaLain(event.target.value)}
+                      placeholder="Contoh: book, buku tulis"
+                      value={namaLain}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Dipakai untuk pencarian saja. Struk tetap memakai nama produk.
+                    </p>
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="sku-produk">
@@ -436,6 +485,16 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
                     />
                   </div>
                   <div className="space-y-1">
+                    <label className="text-xs font-medium" htmlFor="harga-beli-produk">
+                      Harga beli unit kecil (opsional)
+                    </label>
+                    <RupiahInput
+                      id="harga-beli-produk"
+                      onValueChange={setHargaBeli}
+                      value={hargaBeli ?? null}
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="harga-produk">
                       Harga jual unit kecil
                     </label>
@@ -451,12 +510,13 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="stok-awal-kecil">
-                      Stok awal unit kecil
+                      {editingProduct ? "Stok unit kecil" : "Stok awal unit kecil"}
                     </label>
                     <Input
                       id="stok-awal-kecil"
-                      min={0}
+                      min={editingProduct ? undefined : 0}
                       onChange={(event) => setStokAwalUnitKecil(event.target.value)}
+                      step="0.1"
                       type="number"
                       value={stokAwalUnitKecil}
                     />
@@ -524,6 +584,17 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
                     <p className="text-[11px] text-muted-foreground">Contoh: 1 dus = 12 pcs.</p>
                   </div>
                   <div className="space-y-1">
+                    <label className="text-xs font-medium" htmlFor="harga-beli-produk-besar">
+                      Harga beli unit besar (opsional)
+                    </label>
+                    <RupiahInput
+                      disabled={!unitLargeName.trim()}
+                      id="harga-beli-produk-besar"
+                      onValueChange={setHargaBeliBesar}
+                      value={hargaBeliBesar ?? null}
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="harga-produk-besar">
                       Harga jual unit besar
                     </label>
@@ -539,13 +610,14 @@ export function ProductFormDialog({ open, editingProduct, onClose, onSubmit }: P
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-medium" htmlFor="stok-awal-besar">
-                      Stok awal unit besar
+                      {editingProduct ? "Stok unit besar" : "Stok awal unit besar"}
                     </label>
                     <Input
                       disabled={!unitLargeName.trim()}
                       id="stok-awal-besar"
-                      min={0}
+                      min={editingProduct ? undefined : 0}
                       onChange={(event) => setStokAwalUnitBesar(event.target.value)}
+                      step="0.1"
                       type="number"
                       value={stokAwalUnitBesar}
                     />

@@ -8,7 +8,7 @@ import { PosRemoveDialog } from "@/features/pos/components/pos-remove-dialog";
 import { ProductFormDialog } from "@/features/inventory/components/product-form-dialog";
 
 describe("dialog action navigation", () => {
-  it("uses a white cursor and arrow navigation in the payment dialog", async () => {
+  it("uses a selection cursor and arrow navigation in the payment dialog", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
@@ -38,7 +38,7 @@ describe("dialog action navigation", () => {
     const processButton = screen.getByRole("button", { name: "Proses transaksi" });
 
     expect(processButton).toHaveClass("ring-2");
-    expect(processButton).toHaveClass("border-white");
+    expect(processButton).toHaveClass("border-selected");
     expect(cancelButton).toHaveClass("focus-visible:ring-0");
     expect(processButton).toHaveClass("focus-visible:border-transparent");
 
@@ -75,7 +75,7 @@ describe("dialog action navigation", () => {
     const saveButton = screen.getByRole("button", { name: "Simpan" });
 
     expect(saveButton).toHaveClass("ring-2");
-    expect(saveButton).toHaveClass("border-white");
+    expect(saveButton).toHaveClass("border-selected");
     expect(cancelButton).toHaveClass("focus-visible:ring-0");
     expect(saveButton).toHaveClass("focus-visible:border-transparent");
 
@@ -121,7 +121,7 @@ describe("dialog action navigation", () => {
     const saveButton = screen.getByRole("button", { name: "Simpan" });
 
     expect(saveButton).toHaveClass("ring-2");
-    expect(saveButton).toHaveClass("border-white");
+    expect(saveButton).toHaveClass("border-selected");
     expect(deleteButton).toHaveClass("focus-visible:ring-0");
     expect(cancelButton).toHaveClass("focus-visible:border-border");
 
@@ -205,7 +205,7 @@ describe("dialog action navigation", () => {
     expect(screen.getByText(/Subtotal sebelum diskon:/)).toHaveTextContent("Rp 6.000");
   });
 
-  it("keeps remove-dialog focus and white cursor in sync when arrows move back and forth", async () => {
+  it("keeps remove-dialog focus and selection cursor in sync when arrows move back and forth", async () => {
     const user = userEvent.setup();
 
     render(
@@ -222,23 +222,23 @@ describe("dialog action navigation", () => {
 
     expect(deleteButton).toHaveFocus();
     expect(deleteButton).toHaveClass("ring-2");
-    expect(deleteButton).toHaveClass("border-white");
+    expect(deleteButton).toHaveClass("border-selected");
 
     await user.keyboard("{ArrowLeft}");
     expect(cancelButton).toHaveFocus();
     expect(cancelButton).toHaveClass("ring-2");
     expect(cancelButton).toHaveClass("bg-primary/10");
-    expect(cancelButton).toHaveClass("border-white");
+    expect(cancelButton).toHaveClass("border-selected");
     expect(deleteButton).not.toHaveClass("ring-2");
 
     await user.keyboard("{ArrowRight}");
     expect(deleteButton).toHaveFocus();
     expect(deleteButton).toHaveClass("ring-2");
-    expect(deleteButton).toHaveClass("border-white");
+    expect(deleteButton).toHaveClass("border-selected");
     expect(cancelButton).not.toHaveClass("ring-2");
   });
 
-  it("applies the same white cursor styling to the product form dialog footer", () => {
+  it("applies the same selection cursor styling to the product form dialog footer", () => {
     render(
       <ProductFormDialog
         editingProduct={null}
@@ -252,7 +252,7 @@ describe("dialog action navigation", () => {
     const saveButton = screen.getByRole("button", { name: "Simpan Produk" });
 
     expect(saveButton).toHaveClass("ring-2");
-    expect(saveButton).toHaveClass("border-white");
+    expect(saveButton).toHaveClass("border-selected");
     expect(cancelButton).toHaveClass("focus-visible:ring-0");
     expect(saveButton).toHaveClass("focus-visible:border-transparent");
   });

@@ -139,7 +139,7 @@ test("short wide POS view keeps summary actions visible, wraps cart names, and r
   await expect(page.getByTestId("product-row-0")).toBeVisible();
   await expect(page.getByText(/Ketik langsung untuk cari produk/i)).toHaveCount(0);
 
-  await page.getByLabel("Global Search").click();
+  await page.getByLabel("Cari produk").click();
   await page.keyboard.type("produk");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
@@ -192,9 +192,9 @@ test("pos desktop layout fits within one large-screen viewport without page scro
   await login(page);
   await page.goto("/app/pos");
   await expect(page.getByRole("heading", { name: "POS" })).toBeVisible();
-  await page.getByLabel("Global Search").click();
+  await page.getByLabel("Cari produk").click();
   await page.keyboard.type("produk");
-  await expect(page.getByLabel("Global Search")).toHaveValue("produk");
+  await expect(page.getByLabel("Cari produk")).toHaveValue("produk");
   await expect(page.getByTestId("product-row-0")).toHaveAttribute("data-active", "true");
   await page.keyboard.press("Enter");
   const qtyDialog = page.getByRole("dialog", { name: "Qty Item" });
@@ -276,7 +276,7 @@ test("pos tablet landscape moves summary below the cart without changing keyboar
   await expect(page.getByRole("heading", { name: "POS" })).toBeVisible();
   await expect(page.getByTestId("product-row-0")).toBeVisible();
 
-  await page.getByLabel("Global Search").click();
+  await page.getByLabel("Cari produk").click();
   await page.keyboard.type("produk");
   await page.keyboard.press("Enter");
   await page.getByRole("dialog", { name: "Qty Item" }).getByRole("button", { name: "Simpan" }).click();
@@ -356,7 +356,7 @@ test("pos landscape workspace stays inside the viewport and keeps the product li
   await expect(page.getByRole("heading", { name: "POS" })).toBeVisible();
   await expect(page.getByTestId("product-row-0")).toBeVisible();
 
-  await page.getByLabel("Global Search").click();
+  await page.getByLabel("Cari produk").click();
   await page.keyboard.type("produk");
   for (let index = 0; index < 14; index += 1) {
     if (index > 0) {
@@ -395,9 +395,9 @@ test("pos keyboard + cart + payment flow", async ({ page }) => {
   await page.goto("/app/pos");
   await expect(page.getByRole("heading", { name: "POS" })).toBeVisible();
 
-  await page.getByLabel("Global Search").click();
+  await page.getByLabel("Cari produk").click();
   await page.keyboard.type("produk");
-  await expect(page.getByLabel("Global Search")).toHaveValue("produk");
+  await expect(page.getByLabel("Cari produk")).toHaveValue("produk");
   await expect(page.getByTestId("product-row-0")).toBeVisible();
   await expect(page.getByTestId("product-row-0")).toHaveAttribute("data-active", "true");
 
@@ -425,10 +425,10 @@ test("pos keyboard + cart + payment flow", async ({ page }) => {
   await expect(page.getByText("Pembayaran Tunai")).toBeVisible();
   await expect(page.getByLabel("Uang diterima")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Cetak receipt?")).toBeVisible();
+  await expect(page.getByText("Cetak struk?")).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Cetak receipt?")).not.toBeVisible();
+  await expect(page.getByText("Cetak struk?")).not.toBeVisible();
 
   await page.keyboard.type("produk");
   await page.keyboard.press("Enter");

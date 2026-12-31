@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { posDialogClass } from "@/features/pos/lib/dialog-size";
 
 type Props = {
   open: boolean;
@@ -53,6 +54,7 @@ export function PosRemoveDialog({
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open={open}>
       <DialogContent
+        className={posDialogClass}
         onKeyDown={(event) => {
           if (
             (event.key === "ArrowLeft" || event.key === "ArrowRight") &&

@@ -3,6 +3,7 @@
 import { useDeferredValue, useMemo } from "react";
 import { Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { AlternateNames } from "@/features/inventory/components/alternate-names";
 import { formatCurrencyIdr } from "@/features/format/currency";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,12 +26,20 @@ import {
 type Props = {
   products: ProductRecord[];
   query: string;
-  onEdit: (product: ProductRecord) => void;
+  onEdit?: (product: ProductRecord) => void;
   emptyTitle?: string;
   emptyDescription?: string;
+  showPurchasePrice?: boolean;
 };
 
-export function ProductTable({ products, query, onEdit, emptyTitle, emptyDescription }: Props) {
+export function ProductTable({
+  products,
+  query,
+  onEdit,
+  emptyTitle,
+  emptyDescription,
+  showPurchasePrice = false,
+}: Props) {
   const deferredQuery = useDeferredValue(query);
   const searchProducts = useMemo(() => createProductSearch(products), [products]);
   const filtered = useMemo(() => searchProducts(deferredQuery), [deferredQuery, searchProducts]);
@@ -56,6 +65,7 @@ export function ProductTable({ products, query, onEdit, emptyTitle, emptyDescrip
       <TableHeader>
         <TableRow>
           <TableHead>Nama produk</TableHead>
+          {showPurchasePrice ? <TableHead>Harga beli</TableHead> : null}
           <TableHead>Harga jual</TableHead>
           <TableHead>Stok saat ini</TableHead>
           <TableHead>Aksi</TableHead>
@@ -83,7 +93,13 @@ export function ProductTable({ products, query, onEdit, emptyTitle, emptyDescrip
                   </Badge>
                 ) : null}
               </div>
+              <AlternateNames product={result.product} />
             </TableCell>
+            {showPurchasePrice ? (
+              <TableCell>
+                <PurchasePriceCell product={result.product} />
+              </TableCell>
+            ) : null}
             <TableCell>
               <PriceCell product={result.product} />
             </TableCell>
@@ -91,14 +107,34 @@ export function ProductTable({ products, query, onEdit, emptyTitle, emptyDescrip
               <StockCell product={result.product} />
             </TableCell>
             <TableCell>
-              <Button onClick={() => onEdit(result.product)} size="sm" variant="outline">
-                Edit
-              </Button>
+              {onEdit ? (
+                <Button onClick={() => onEdit(result.product)} size="sm" variant="outline">
+                  Edit
+                </Button>
+              ) : (
+                "-"
+              )}
             </TableCell>
           </TableRow>
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+function PurchasePriceCell({ product }: { product: ProductRecord }) {
+  const largeUnit = getLargeUnitName(product);
+  const format = (price: number | null | undefined, unit: string) =>
+    typeof price === "number" ? `${formatCurrencyIdr(price)} / ${unit}` : "-";
+  return (
+    <div>
+      <p>{format(product.harga_beli, getSmallUnitName(product))}</p>
+      {largeUnit ? (
+        <p className="text-xs text-muted-foreground">
+          {format(product.harga_beli_unit_besar, largeUnit)}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

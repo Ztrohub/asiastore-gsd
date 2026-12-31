@@ -25,6 +25,10 @@ export type ProductUpsertInput = {
   sku?: string;
   harga_jual: number;
   harga_jual_unit_besar?: number;
+  // Left out (older app versions, or a device that never saw the value): keep what is stored.
+  alternate_names?: string[];
+  harga_beli?: number | null;
+  harga_beli_unit_besar?: number | null;
   stok_saat_ini: number;
   stok_unit_besar_saat_ini?: number;
   is_active: boolean;
@@ -45,6 +49,9 @@ export type ProductUpsertInput = {
   allow_sell_in_large?: boolean;
   special_prices?: ProductSpecialPriceRecord[];
   updatedAt?: number;
+  // "delta": stock only changes through inventory mutations, so the stock fields here
+  // are ignored. Absent for rows queued by older app versions, which send absolute stock.
+  stock_mode?: "delta";
 };
 
 export type ProductListParams = {
@@ -193,8 +200,15 @@ function normalizeSpecialPriceRules(
   return normalizedRules;
 }
 
-function isStaleUpdate(updatedAt: number | undefined, lastSyncedAt: Date | null) {
-  return Boolean(lastSyncedAt && updatedAt && updatedAt < lastSyncedAt.getTime());
+// last_synced_at also moves with every stock mutation. A delta payload does not touch
+// stock, so it only loses to a newer edit of the product itself.
+function isStaleUpdate(
+  input: ProductUpsertInput,
+  existing: { last_synced_at: Date | null; catalog_updated_at?: Date | null } | null,
+) {
+  const latest =
+    input.stock_mode === "delta" ? existing?.catalog_updated_at : existing?.last_synced_at;
+  return Boolean(latest && input.updatedAt && input.updatedAt < latest.getTime());
 }
 
 const productInclude: Prisma.ProductInclude = {
@@ -214,6 +228,7 @@ const productInclude: Prisma.ProductInclude = {
 const existingMarketplaceSelect = {
   id_produk: true,
   last_synced_at: true,
+  catalog_updated_at: true,
   product_kind: true,
   is_marketplace: true,
   marketplace_product_name: true,
@@ -358,12 +373,25 @@ export async function upsertProduct(input: ProductUpsertInput) {
     sku: normalizedSku ?? null,
     harga_jual: input.harga_jual,
     harga_jual_unit_besar: largeSalePrice ?? null,
-    stok_saat_ini: input.stok_saat_ini,
-    stok_unit_besar_saat_ini: input.stok_unit_besar_saat_ini ?? 0,
+    alternate_names: input.alternate_names,
+    harga_beli: input.harga_beli,
+    harga_beli_unit_besar: input.harga_beli_unit_besar,
     is_active: input.is_active,
     product_kind: normalizedProductKind,
     ...normalizedUom,
   };
+
+  const usesDeltaStock = input.stock_mode === "delta";
+  const updateStock = usesDeltaStock
+    ? {}
+    : {
+        stok_saat_ini: input.stok_saat_ini,
+        stok_unit_besar_saat_ini: input.stok_unit_besar_saat_ini ?? 0,
+      };
+  // A new product starts at 0 in delta mode; its opening stock arrives as a mutation.
+  const createStock = usesDeltaStock
+    ? { stok_saat_ini: 0, stok_unit_besar_saat_ini: 0 }
+    : updateStock;
 
   return prisma.$transaction(async (trx) => {
     if (idProduk) {
@@ -374,7 +402,7 @@ export async function upsertProduct(input: ProductUpsertInput) {
 
       let targetId = idProduk;
       let marketplaceFallback = existingById;
-      if (isStaleUpdate(input.updatedAt, existingById?.last_synced_at ?? null)) {
+      if (isStaleUpdate(input, existingById)) {
         return loadProductWithSpecialPrices(trx, idProduk);
       }
 
@@ -395,7 +423,7 @@ export async function upsertProduct(input: ProductUpsertInput) {
           if (!existingById) {
             targetId = existingBySku.id_produk;
             marketplaceFallback = existingBySku;
-            if (isStaleUpdate(input.updatedAt, existingBySku.last_synced_at)) {
+            if (isStaleUpdate(input, existingBySku)) {
               return loadProductWithSpecialPrices(trx, targetId);
             }
           }
@@ -406,14 +434,16 @@ export async function upsertProduct(input: ProductUpsertInput) {
         ...basePayload,
         ...toDatabaseProductMarketplace(input, marketplaceFallback),
         last_synced_at: incomingSyncedAt,
+        catalog_updated_at: incomingSyncedAt,
       };
 
       const product = await trx.product.upsert({
         where: { id_produk: targetId },
-        update: payload,
+        update: { ...payload, ...updateStock },
         create: {
           id_produk: targetId,
           ...payload,
+          ...createStock,
         },
       });
 
@@ -433,7 +463,7 @@ export async function upsertProduct(input: ProductUpsertInput) {
       });
 
       if (existingBySku) {
-        if (isStaleUpdate(input.updatedAt, existingBySku.last_synced_at)) {
+        if (isStaleUpdate(input, existingBySku)) {
           return loadProductWithSpecialPrices(trx, existingBySku.id_produk);
         }
 
@@ -441,10 +471,11 @@ export async function upsertProduct(input: ProductUpsertInput) {
           ...basePayload,
           ...toDatabaseProductMarketplace(input, existingBySku),
           last_synced_at: incomingSyncedAt,
+          catalog_updated_at: incomingSyncedAt,
         };
         const product = await trx.product.update({
           where: { id_produk: existingBySku.id_produk },
-          data: payload,
+          data: { ...payload, ...updateStock },
         });
 
         await syncProductPackageItems(
@@ -461,10 +492,11 @@ export async function upsertProduct(input: ProductUpsertInput) {
       ...basePayload,
       ...toDatabaseProductMarketplace(input),
       last_synced_at: incomingSyncedAt,
+      catalog_updated_at: incomingSyncedAt,
     };
 
     const product = await trx.product.create({
-      data: payload,
+      data: { ...payload, ...createStock },
     });
 
     await syncProductPackageItems(

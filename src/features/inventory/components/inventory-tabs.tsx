@@ -14,13 +14,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { useLocalRole } from "@/hooks/use-local-role";
 import type { ProductRecord } from "@/lib/offline/db";
 import { useProductCatalog } from "@/features/inventory/hooks/use-product-catalog";
 import { PackageFormDialog } from "@/features/inventory/components/package-form-dialog";
 import { PackageTable } from "@/features/inventory/components/package-table";
 import { ProductFormDialog } from "@/features/inventory/components/product-form-dialog";
 import { ProductTable } from "@/features/inventory/components/product-table";
-import { StockInTab } from "@/features/inventory/components/stock-in-tab";
+import { StockReceiptForm } from "@/features/inventory/components/stock-receipt-form";
 import { MarketplaceStockTab } from "@/features/inventory/components/marketplace-stock-tab";
 
 type TabKey = "produk" | "paket" | "stock-in" | "marketplace";
@@ -36,6 +37,9 @@ const DEFAULT_INVENTORY_PRODUCT_FILTERS: InventoryProductFilters = {
 
 export function InventoryTabs() {
   const { products, loading, error, saveProduct, refreshLocal } = useProductCatalog();
+  // The server refuses product changes from a cashier, so do not offer them here either.
+  const role = useLocalRole();
+  const canEditProducts = role !== "CASHIER";
   const [activeTab, setActiveTab] = useState<TabKey>("produk");
   const [query, setQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -58,7 +62,6 @@ export function InventoryTabs() {
     () => products.filter((product) => (product.product_kind ?? "NORMAL") === "PACKAGE"),
     [products],
   );
-  const hasProducts = useMemo(() => productRows.length > 0, [productRows]);
   const activeFilterCount = useMemo(
     () => (appliedFilters.productType === "all" ? 0 : 1),
     [appliedFilters.productType],
@@ -147,7 +150,7 @@ export function InventoryTabs() {
           role="tab"
           variant={activeTab === "stock-in" ? "default" : "outline"}
         >
-          Stock In
+          Stok Masuk
         </Button>
         <Button
           aria-selected={activeTab === "marketplace"}
@@ -177,11 +180,11 @@ export function InventoryTabs() {
                 </Button>
                 <Input
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Cari nama atau SKU..."
+                  placeholder="Cari nama, nama lain, atau SKU..."
                   value={query}
                 />
               </div>
-              <Button onClick={openCreateDialog}>Tambah Produk</Button>
+              {canEditProducts ? <Button onClick={openCreateDialog}>Tambah Produk</Button> : null}
             </div>
             {loading ? <p className="text-sm text-muted-foreground">Memuat produk...</p> : null}
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -195,9 +198,10 @@ export function InventoryTabs() {
                 emptyTitle={
                   appliedFilters.productType === "marketplace" ? "Belum ada produk marketplace" : undefined
                 }
-                onEdit={openEditDialog}
+                onEdit={canEditProducts ? openEditDialog : undefined}
                 products={filteredProducts}
                 query={query}
+                showPurchasePrice={role === "OWNER"}
               />
             ) : null}
           </>
@@ -210,15 +214,17 @@ export function InventoryTabs() {
             <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <Input
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Cari nama atau SKU..."
+                placeholder="Cari nama, nama lain, atau SKU..."
                 value={query}
               />
-              <Button onClick={openCreatePackageDialog}>Tambah Paket</Button>
+              {canEditProducts ? (
+                <Button onClick={openCreatePackageDialog}>Tambah Paket</Button>
+              ) : null}
             </div>
             {loading ? <p className="text-sm text-muted-foreground">Memuat paket...</p> : null}
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             {!loading ? (
-              <PackageTable onEdit={openEditPackageDialog} packages={packageRows} query={query} />
+              <PackageTable onEdit={canEditProducts ? openEditPackageDialog : undefined} packages={packageRows} query={query} />
             ) : null}
           </>
         ) : null}
@@ -226,11 +232,11 @@ export function InventoryTabs() {
 
       <div hidden={activeTab !== "stock-in"} role="tabpanel">
         {activeTab === "stock-in" ? (
-          hasProducts ? (
-            <StockInTab onCommitted={refreshLocal} products={productRows} />
-          ) : (
-            <p className="text-sm text-muted-foreground">Belum ada produk untuk diproses.</p>
-          )
+          <StockReceiptForm
+            onSaved={refreshLocal}
+            products={productRows}
+            saveProduct={saveProduct}
+          />
         ) : null}
       </div>
 
@@ -259,7 +265,7 @@ export function InventoryTabs() {
           <SheetHeader>
             <SheetTitle>Filter Produk</SheetTitle>
             <SheetDescription>
-              Pilih filter inventory yang ingin diterapkan ke daftar produk.
+              Pilih filter inventori yang ingin diterapkan ke daftar produk.
             </SheetDescription>
           </SheetHeader>
 

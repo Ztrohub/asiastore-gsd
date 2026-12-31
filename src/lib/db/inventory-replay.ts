@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { roundStock } from "@/lib/inventory/quantity";
 import type { Prisma } from "@prisma/client";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library";
 
@@ -89,6 +90,8 @@ export async function applyInventoryDeltaBatch(events: InventoryDeltaEvent[]): P
 
           // Check the product before writing the event row, so a failed event
           // never leaves a stored row that would later be acked without stock.
+          // Lock the row so two devices syncing at once cannot overwrite each other.
+          await tx.$queryRaw`SELECT 1 FROM "Product" WHERE "id_produk" = ${event.id_produk} FOR UPDATE`;
           const currentProduct = await tx.product.findUnique({
             where: { id_produk: event.id_produk },
             select: { stok_saat_ini: true, stok_unit_besar_saat_ini: true },
@@ -131,9 +134,9 @@ export async function applyInventoryDeltaBatch(events: InventoryDeltaEvent[]): P
           let nextLargeStock = currentLargeStock;
 
           if (mutationUnit === "SMALL") {
-            nextSmallStock = currentSmallStock + event.delta_qty;
+            nextSmallStock = roundStock(currentSmallStock + event.delta_qty);
           } else {
-            nextLargeStock = currentLargeStock + event.delta_qty;
+            nextLargeStock = roundStock(currentLargeStock + event.delta_qty);
           }
 
           await tx.product.update({

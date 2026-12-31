@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import type { PosCartLine } from "@/features/pos/hooks/use-pos-cart";
+import { useScrollActiveRow } from "@/features/pos/hooks/use-scroll-active-row";
 import { formatCurrencyIdr } from "@/features/format/currency";
 import { formatQuantityForDisplay } from "@/lib/inventory/quantity";
 
@@ -18,11 +19,13 @@ export function PosCartPanel({
   onSelect,
   focusMode,
 }: Props) {
+  const listRef = useScrollActiveRow<HTMLDivElement>(activeIndex, focusMode === "cart");
+
   return (
     <div
       className={cn(
         "space-y-3 rounded-lg border p-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-hidden",
-        focusMode === "cart" ? "border-white ring-2 ring-white/80" : "border-border",
+        focusMode === "cart" ? "border-selected ring-2 ring-selected/80" : "border-border",
       )}
       data-testid="cart-panel"
     >
@@ -39,13 +42,14 @@ export function PosCartPanel({
         <div
           className="max-h-80 space-y-1 overflow-auto rounded-md border border-border/80 bg-background/40 p-1 lg:min-h-0 lg:flex-1 lg:max-h-none"
           data-testid="cart-list"
+          ref={listRef}
         >
           {lines.map((line, idx) => (
             <button
               className={cn(
-                "grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 rounded px-2 py-1.5 text-left text-sm",
+                "grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 rounded px-2 py-2 text-left text-base 2xl:text-xl",
                 focusMode === "cart" && activeIndex === idx
-                  ? "bg-primary/10 ring-2 ring-white"
+                  ? "bg-primary/10 ring-2 ring-selected ring-inset"
                   : "hover:bg-muted",
               )}
               data-active={focusMode === "cart" && activeIndex === idx ? "true" : "false"}
@@ -63,13 +67,13 @@ export function PosCartPanel({
                   <>
               <div className="min-w-0 space-y-1">
                 <p
-                  className="break-words whitespace-normal font-medium leading-5"
+                  className="break-words whitespace-normal font-medium leading-6 2xl:leading-7"
                   data-testid={`cart-row-name-${idx}`}
                 >
                   {line.nama_produk}
                 </p>
                 {breakdown.length > 0 ? (
-                  <div className="space-y-0.5 text-xs text-muted-foreground">
+                  <div className="space-y-0.5 text-sm text-muted-foreground 2xl:text-base">
                     {breakdown.map((row, breakdownIndex) => (
                       <p key={`${line.id_produk}-breakdown-${breakdownIndex}`}>
                         {formatQuantityForDisplay(row.qty)} x {formatCurrencyIdr(row.unit_price)}
@@ -77,14 +81,18 @@ export function PosCartPanel({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-sm text-muted-foreground 2xl:text-base">
                     {formatQuantityForDisplay(line.qty)} x {formatCurrencyIdr(line.harga_jual)}
                   </p>
                 )}
               </div>
               <div className="space-y-1 text-right">
-                <p className="text-xs font-medium">{formatCurrencyIdr(automaticSubtotal)}</p>
-                <p className="text-[11px] text-muted-foreground">- {formatCurrencyIdr(line.line_discount)}</p>
+                <p className="font-medium leading-6 2xl:leading-7">{formatCurrencyIdr(automaticSubtotal)}</p>
+                {line.line_discount > 0 ? (
+                  <p className="text-sm text-muted-foreground 2xl:text-base">
+                    - {formatCurrencyIdr(line.line_discount)}
+                  </p>
+                ) : null}
               </div>
                   </>
                 );

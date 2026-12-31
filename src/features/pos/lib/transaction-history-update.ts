@@ -4,6 +4,8 @@ import {
   diffStockEffectMaps,
 } from "@/features/pos/lib/stock-effects";
 import { offlineDb, type PosPaymentMethod, type PosTransactionLineRecord, type PosTransactionRecord } from "@/lib/offline/db";
+import { persistStockMutation } from "@/features/inventory/hooks/use-stock-mutation";
+import { roundStock } from "@/lib/inventory/quantity";
 import type { PosLinePricingSnapshot } from "@/lib/pricing/special-price";
 
 type EditableTransactionLine = PosTransactionLineRecord & {
@@ -72,18 +74,44 @@ async function enqueueTransactionSync(payload: PersistedTransactionRecord, now: 
   });
 }
 
+type StockDelta = { id_produk: string; unit_mutasi: "SMALL" | "LARGE"; qty_delta: number };
+
+// The transaction and its stock corrections are saved together, or not at all.
+async function saveTransactionWithStock(
+  payload: PersistedTransactionRecord,
+  now: number,
+  deltas: StockDelta[],
+) {
+  await offlineDb.transaction(
+    "rw",
+    [
+      offlineDb.localSessions,
+      offlineDb.posTransactions,
+      offlineDb.products,
+      offlineDb.inventoryMutationEvents,
+      offlineDb.syncQueue,
+    ],
+    async () => {
+      await offlineDb.posTransactions.put(payload);
+      await enqueueTransactionSync(payload, now);
+      await applyStockAdjustments(payload.id_transaksi, deltas);
+    },
+  );
+}
+
 async function applyStockAdjustments(
   id_transaksi: string,
-  deltas: Array<{ id_produk: string; unit_mutasi: "SMALL" | "LARGE"; qty_delta: number }>,
+  deltas: StockDelta[],
 ) {
-  const { persistStockMutation } = await import("@/features/inventory/hooks/use-stock-mutation");
   let logicalClock = 1;
   for (const delta of deltas) {
+    const quantity = roundStock(delta.qty_delta);
+    if (quantity === 0) continue;
     await persistStockMutation({
       id_transaksi,
       id_produk: delta.id_produk,
       unit_mutasi: delta.unit_mutasi,
-      delta_qty: delta.qty_delta,
+      delta_qty: quantity,
       jenis_mutasi: "STOCK_ADJUSTMENT",
       logical_clock: logicalClock,
     });
@@ -135,13 +163,9 @@ export async function updateTransactionHistory(input: TransactionHistoryEditable
     lines: normalizedLines,
   };
 
-  await offlineDb.transaction("rw", offlineDb.posTransactions, offlineDb.syncQueue, async () => {
-    await offlineDb.posTransactions.put(nextPayload);
-    await enqueueTransactionSync(nextPayload, now);
-  });
-
-  await applyStockAdjustments(
-    input.id_transaksi,
+  await saveTransactionWithStock(
+    nextPayload,
+    now,
     diffStockEffectMaps(current.lines as EditableTransactionLine[], normalizedLines),
   );
 
@@ -170,13 +194,9 @@ export async function softDeleteTransactionHistory(id_transaksi: string) {
     deletedByUsername: activeSession.username,
   };
 
-  await offlineDb.transaction("rw", offlineDb.posTransactions, offlineDb.syncQueue, async () => {
-    await offlineDb.posTransactions.put(nextPayload);
-    await enqueueTransactionSync(nextPayload, now);
-  });
-
-  await applyStockAdjustments(
-    id_transaksi,
+  await saveTransactionWithStock(
+    nextPayload,
+    now,
     diffStockEffectMaps(current.lines as EditableTransactionLine[], []),
   );
 
@@ -202,13 +222,9 @@ export async function restoreTransactionHistory(id_transaksi: string) {
     editedByUsername: activeSession.username,
   };
 
-  await offlineDb.transaction("rw", offlineDb.posTransactions, offlineDb.syncQueue, async () => {
-    await offlineDb.posTransactions.put(nextPayload);
-    await enqueueTransactionSync(nextPayload, now);
-  });
-
-  await applyStockAdjustments(
-    id_transaksi,
+  await saveTransactionWithStock(
+    nextPayload,
+    now,
     diffStockEffectMaps([], current.lines as EditableTransactionLine[]),
   );
 

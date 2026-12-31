@@ -84,6 +84,42 @@ describe("server product upsert conflict handling", () => {
     );
   });
 
+  describe("stock_mode", () => {
+    const edit = {
+      id_produk: "prod-1",
+      nama_produk: "Kabel",
+      harga_jual: 5000,
+      stok_saat_ini: 7,
+      is_active: true,
+      updatedAt: 2_000,
+    };
+
+    it("delta: leaves server stock alone and is not stale because of a newer sale", async () => {
+      findUnique.mockResolvedValueOnce({
+        id_produk: "prod-1",
+        last_synced_at: new Date(9_000),
+        catalog_updated_at: new Date(1_000),
+      });
+      upsert.mockResolvedValue({ id_produk: "prod-1" });
+      const { upsertProduct } = await import("@/lib/db/product-catalog");
+      await upsertProduct({ ...edit, stock_mode: "delta" });
+
+      const args = upsert.mock.calls[0][0];
+      expect(args.update).not.toHaveProperty("stok_saat_ini");
+      expect(args.update).not.toHaveProperty("stok_unit_besar_saat_ini");
+      expect(args.create).toMatchObject({ stok_saat_ini: 0, stok_unit_besar_saat_ini: 0 });
+    });
+
+    it("rows from older app versions still set absolute stock", async () => {
+      findUnique.mockResolvedValueOnce({ id_produk: "prod-1", last_synced_at: null });
+      upsert.mockResolvedValue({ id_produk: "prod-1" });
+      const { upsertProduct } = await import("@/lib/db/product-catalog");
+      await upsertProduct(edit);
+
+      expect(upsert.mock.calls[0][0].update).toMatchObject({ stok_saat_ini: 7 });
+    });
+  });
+
   it("throws explicit conflict when a different product id already uses the requested sku", async () => {
     findUnique
       .mockResolvedValueOnce({ id_produk: "prod-a", last_synced_at: null })

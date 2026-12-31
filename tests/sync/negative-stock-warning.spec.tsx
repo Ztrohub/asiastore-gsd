@@ -23,7 +23,7 @@ describe("negative stock warning behavior", () => {
     expect(onBypass).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a white cursor and supports arrow navigation between actions", async () => {
+  it("shows a selection cursor and supports arrow navigation between actions", async () => {
     const user = userEvent.setup();
     const onBypass = vi.fn();
     const onClose = vi.fn();

@@ -63,6 +63,38 @@ describe("inventory reconnect sync and retry backoff", () => {
     });
   });
 
+  it("sends sales and product edits in the order they were saved", async () => {
+    const sent: string[] = [];
+    const row = (id: number, entityType: string, payload: object) => ({
+      id,
+      status: "pending",
+      attemptCount: 0,
+      entityType,
+      entityId: String(id),
+      deltaPayload: JSON.stringify(payload),
+    });
+    getPendingQueue.mockResolvedValue([
+      row(1, "inventory_mutation", { id_queue: "sale-1", id_produk: "p-1" }),
+      row(3, "inventory_mutation", { id_queue: "sale-2", id_produk: "p-1" }),
+    ]);
+    getRetryableQueueByEntity.mockResolvedValue([row(2, "inventory_product", { id_produk: "p-1" })]);
+    postInventoryDeltas.mockImplementation(async ([event]) => {
+      sent.push(event.id_queue);
+      return { ok: true, results: [{ id_queue: event.id_queue, status: "acked" }] };
+    });
+    postProductUpserts.mockImplementation(async () => {
+      sent.push("product-edit");
+      return { ok: true, count: 1 };
+    });
+
+    const { startInventorySyncLoop } = await import("@/lib/offline/inventory-sync");
+    const stop = startInventorySyncLoop();
+    await vi.waitFor(() => expect(markAcked).toHaveBeenCalledTimes(3));
+    stop();
+
+    expect(sent).toEqual(["sale-1", "product-edit", "sale-2"]);
+  });
+
   it("auto-pushes pending delta events when online and on periodic tick", async () => {
     getPendingQueue.mockResolvedValue([
       {

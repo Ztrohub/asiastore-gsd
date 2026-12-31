@@ -1,8 +1,6 @@
-import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library";
-import { decodeSession, SESSION_COOKIE_NAME } from "@/lib/auth/server-session";
-import { prisma } from "@/lib/db/prisma";
+import { authorizeSession } from "@/lib/auth/authorize";
 import {
   getProductChangeTime,
   listProducts,
@@ -10,6 +8,7 @@ import {
   ProductCatalogValidationError,
   upsertProduct,
 } from "@/lib/db/product-catalog";
+import { isValidAlternateNames, normalizeAlternateNames } from "@/lib/inventory/alternate-names";
 import { isValidProductMarketplace, normalizeProductMarketplace } from "@/lib/inventory/marketplace";
 import {
   assertValidSpecialPriceRules,
@@ -20,6 +19,8 @@ import {
   parseProductSyncCursor,
   serializeProductSyncCursor,
 } from "@/lib/sync/product-sync-cursor";
+
+const MAX_PRODUCTS_PER_BATCH = 200;
 
 type ProductKind = "NORMAL" | "PACKAGE";
 
@@ -59,22 +60,11 @@ type ProductPayload = {
     harga?: number;
   }>;
   updatedAt?: number;
+  stock_mode?: "delta";
+  alternate_names?: string[];
+  harga_beli?: number | null;
+  harga_beli_unit_besar?: number | null;
 };
-
-async function authorizeSession() {
-  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return null;
-  const session = decodeSession(token);
-  if (!session) return null;
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { id: true, isActive: true, role: true, passwordVersion: true },
-  });
-  if (!user || !user.isActive) return null;
-  if (user.passwordVersion !== session.passwordVersion || user.role !== session.role) return null;
-  return session;
-}
 
 function optionalNumber(value: number | null | undefined) {
   return typeof value === "number" ? value : undefined;
@@ -140,6 +130,14 @@ function normalizeSpecialPricePayload(
   }
 }
 
+function isValidPurchasePrice(value: unknown) {
+  return (
+    value === undefined ||
+    value === null ||
+    (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 999999999)
+  );
+}
+
 function isValidProductPayload(product: ProductPayload) {
   const productKind = normalizeProductKind(product.product_kind);
   if (!product.nama_produk?.trim()) return false;
@@ -155,7 +153,8 @@ function isValidProductPayload(product: ProductPayload) {
   ) {
     return false;
   }
-  if (!Number.isInteger(product.stok_saat_ini)) return false;
+  if (product.stock_mode !== undefined && product.stock_mode !== "delta") return false;
+  if (!Number.isFinite(product.stok_saat_ini)) return false;
   const stokUnitBesarSaatIni = optionalNumber(product.stok_unit_besar_saat_ini);
   if (
     product.stok_unit_besar_saat_ini != null &&
@@ -164,6 +163,9 @@ function isValidProductPayload(product: ProductPayload) {
     return false;
   }
   if (typeof product.is_active !== "boolean") return false;
+  if (!isValidPurchasePrice(product.harga_beli)) return false;
+  if (!isValidPurchasePrice(product.harga_beli_unit_besar)) return false;
+  if (product.alternate_names !== undefined && !isValidAlternateNames(product.alternate_names)) return false;
   if (product.is_marketplace !== undefined && typeof product.is_marketplace !== "boolean") return false;
   if (product.sku && product.sku.length > 64) return false;
   if (!isValidProductMarketplace(product)) return false;
@@ -276,18 +278,34 @@ export async function GET(request: NextRequest) {
         })
       : (serializeProductSyncCursor(cursor) ?? "0");
 
+  const isOwner = session.role === "OWNER";
   const responseProducts = products.map((product) => ({
     ...product,
+    // Purchase prices are for the owner only. JSON leaves out undefined fields.
+    harga_beli: isOwner ? product.harga_beli : undefined,
+    harga_beli_unit_besar: isOwner ? product.harga_beli_unit_besar : undefined,
     updatedAt: new Date(getProductChangeTime(product)),
   }));
 
-  return NextResponse.json({ ok: true, products: responseProducts, cursor: nextCursor });
+  return NextResponse.json({
+    ok: true,
+    products: responseProducts,
+    cursor: nextCursor,
+    role: session.role,
+  });
 }
 
 export async function POST(request: NextRequest) {
   const session = await authorizeSession();
   if (!session) {
     return NextResponse.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+  }
+  // The device keeps the row queued on 403 and sends it once the owner logs in there.
+  if (session.role !== "OWNER") {
+    return NextResponse.json(
+      { ok: false, message: "Hanya owner yang boleh mengubah produk." },
+      { status: 403 },
+    );
   }
 
   let body: { products?: ProductPayload[] };
@@ -300,6 +318,10 @@ export async function POST(request: NextRequest) {
   const products = body.products;
   if (!products || !Array.isArray(products) || products.length === 0) {
     return NextResponse.json({ ok: false, message: "Products wajib diisi." }, { status: 400 });
+  }
+
+  if (products.length > MAX_PRODUCTS_PER_BATCH) {
+    return NextResponse.json({ ok: false, message: "Terlalu banyak produk." }, { status: 413 });
   }
 
   for (const item of products) {
@@ -338,6 +360,10 @@ export async function POST(request: NextRequest) {
         allow_sell_in_large: item.allow_sell_in_large,
         special_prices: specialPrices ?? undefined,
         updatedAt: item.updatedAt,
+        stock_mode: item.stock_mode,
+        alternate_names: item.alternate_names && normalizeAlternateNames(item.alternate_names, item.nama_produk),
+        harga_beli: item.harga_beli,
+        harga_beli_unit_besar: item.harga_beli_unit_besar,
       });
     }
   } catch (error) {

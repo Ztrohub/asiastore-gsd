@@ -21,10 +21,10 @@ describe("receipt prompt flow", () => {
         }}
       />,
     );
-    const printButton = screen.getByRole("button", { name: "Print" });
+    const printButton = screen.getByRole("button", { name: "Cetak" });
     const skipButton = screen.getByRole("button", { name: "Lewati" });
     expect(printButton).toHaveClass("ring-2");
-    expect(printButton).toHaveClass("border-white");
+    expect(printButton).toHaveClass("border-selected");
     expect(printButton).toHaveClass("focus-visible:ring-0");
     expect(printButton).toHaveClass("focus-visible:border-transparent");
     expect(skipButton).toHaveClass("focus-visible:ring-0");
@@ -38,7 +38,7 @@ describe("receipt prompt flow", () => {
     expect(onSkip).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps focus and white cursor in sync when moving back and forth between actions", async () => {
+  it("keeps focus and selection cursor in sync when moving back and forth between actions", async () => {
     const user = userEvent.setup();
     render(
       <PosReceiptPrompt
@@ -54,7 +54,7 @@ describe("receipt prompt flow", () => {
       />,
     );
 
-    const printButton = screen.getByRole("button", { name: "Print" });
+    const printButton = screen.getByRole("button", { name: "Cetak" });
     const skipButton = screen.getByRole("button", { name: "Lewati" });
 
     expect(printButton).toHaveFocus();
@@ -64,13 +64,13 @@ describe("receipt prompt flow", () => {
     expect(skipButton).toHaveFocus();
     expect(skipButton).toHaveClass("ring-2");
     expect(skipButton).toHaveClass("bg-primary/10");
-    expect(skipButton).toHaveClass("border-white");
+    expect(skipButton).toHaveClass("border-selected");
     expect(printButton).not.toHaveClass("ring-2");
 
     await user.keyboard("{ArrowRight}");
     expect(printButton).toHaveFocus();
     expect(printButton).toHaveClass("ring-2");
-    expect(printButton).toHaveClass("border-white");
+    expect(printButton).toHaveClass("border-selected");
     expect(skipButton).not.toHaveClass("ring-2");
   });
 
@@ -80,7 +80,7 @@ describe("receipt prompt flow", () => {
         onPrint={vi.fn()}
         onSkip={vi.fn()}
         open
-        printError="Print gagal. Silakan cek printer."
+        printError="Cetak gagal. Silakan cek printer."
         printing={false}
         transaction={{
           change_amount: 5000,
@@ -88,7 +88,7 @@ describe("receipt prompt flow", () => {
         }}
       />,
     );
-    expect(screen.getByText("Print gagal. Silakan cek printer.")).toBeInTheDocument();
+    expect(screen.getByText("Cetak gagal. Silakan cek printer.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
   });
 
@@ -107,7 +107,7 @@ describe("receipt prompt flow", () => {
       />,
     );
 
-    expect(screen.getByText("Kembalian customer")).toBeInTheDocument();
+    expect(screen.getByText("Kembalian pelanggan")).toBeInTheDocument();
     const changeAmount = screen.getByTestId("receipt-change-amount");
     expect(changeAmount).toHaveTextContent(/Rp\s*8\.000/);
     expect(changeAmount).toHaveClass("text-4xl");
@@ -129,7 +129,7 @@ describe("receipt prompt flow", () => {
       />,
     );
 
-    expect(screen.queryByText("Kembalian customer")).not.toBeInTheDocument();
+    expect(screen.queryByText("Kembalian pelanggan")).not.toBeInTheDocument();
     expect(screen.queryByTestId("receipt-change-amount")).not.toBeInTheDocument();
   });
 
@@ -149,10 +149,10 @@ describe("receipt prompt flow", () => {
       />,
     );
 
-    expect(screen.getByText("Print copy nota?")).toBeInTheDocument();
-    expect(screen.getByText("Nota transfer pertama sudah tercetak. Print copy kedua?")).toBeInTheDocument();
+    expect(screen.getByText("Cetak salinan struk?")).toBeInTheDocument();
+    expect(screen.getByText("Struk transfer pertama sudah tercetak. Cetak salinan kedua?")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tidak" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ya, print copy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ya, cetak salinan" })).toBeInTheDocument();
     expect(screen.queryByTestId("receipt-change-amount")).not.toBeInTheDocument();
   });
 });

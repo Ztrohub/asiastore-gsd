@@ -31,8 +31,8 @@ async function mockTransactionAndProductData(page: Page) {
             counts_for_cash: true,
             note: "catatan awal",
             is_deleted: false,
-            client_timestamp: "2026-06-09T10:00:00.000Z",
-            createdAt: "2026-06-09T10:00:00.000Z",
+            client_timestamp: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
             lines: [
               {
                 id_produk: "prod-1",
@@ -106,12 +106,12 @@ test("transaction edit dialog refreshes inline after save delete and restore", a
   }).click();
 
   await expect(page.getByText("Perubahan transaksi berhasil disimpan.")).toBeVisible();
-  await expect(page.getByText(/Edit terakhir: .* oleh owner/i)).toBeVisible();
+  await expect(page.getByText(/Diedit: .* oleh owner/i)).toBeVisible();
   await expect(noteInput).toHaveValue("catatan tersimpan");
 
-  await page.getByRole("button", { name: "Delete transaksi" }).click();
-  await page.getByRole("dialog", { name: "Delete transaksi?" }).getByRole("button", {
-    name: "Delete transaksi",
+  await page.getByRole("button", { name: "Hapus transaksi" }).click();
+  await page.getByRole("dialog", { name: "Hapus transaksi?" }).getByRole("button", {
+    name: "Hapus transaksi",
   }).click();
 
   await expect(page.getByText("Transaksi berhasil dinonaktifkan.")).toBeVisible();

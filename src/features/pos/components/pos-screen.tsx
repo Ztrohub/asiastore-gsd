@@ -76,6 +76,7 @@ export function PosScreen() {
   const [productIndex, setProductIndex] = useState(0);
   const [focusMode, setFocusMode] = useState<FocusMode>("products");
   const [qtyOpen, setQtyOpen] = useState(false);
+  const [qtyProductId, setQtyProductId] = useState<string | null>(null);
   const [qtyDialogKey, setQtyDialogKey] = useState(0);
   const [qtyDefaultUnit, setQtyDefaultUnit] = useState<InventoryMutationUnit>("SMALL");
   const [cartItemOpen, setCartItemOpen] = useState(false);
@@ -138,8 +139,11 @@ export function PosScreen() {
   const safeProductIndex = Math.min(productIndex, Math.max(filteredProducts.length - 1, 0));
   const safeCartIndex = Math.min(cartIndex, Math.max(lines.length - 1, 0));
   const activeProduct = filteredProducts[safeProductIndex];
-  const activeProductIsPackage = (activeProduct?.product_kind ?? "NORMAL") === "PACKAGE";
+  // The product the qty dialog was opened for. The list behind it can still change.
+  const qtyProduct = products.find((product) => product.id_produk === qtyProductId);
+  const qtyProductIsPackage = (qtyProduct?.product_kind ?? "NORMAL") === "PACKAGE";
   const activeCartLine = lines[safeCartIndex];
+  const editingCartLine = editingCartIndex === null ? undefined : lines[editingCartIndex];
   const hasBlockingDialog =
     qtyOpen || cartItemOpen || deleteOpen || voidOpen || paymentOpen || Boolean(pendingTransaction);
 
@@ -153,16 +157,15 @@ export function PosScreen() {
   }, [clearCart]);
 
   const openQtyForProduct = useCallback(
-    (index: number) => {
-      const product = filteredProducts[index];
-      if (!product) return;
+    (product: ProductRecord, index: number) => {
       const options = getEffectiveUnitOptions(product);
       setProductIndex(index);
+      setQtyProductId(product.id_produk);
       setQtyDefaultUnit(options[0].unit_mutasi);
       setQtyDialogKey((prev) => prev + 1);
       setQtyOpen(true);
     },
-    [filteredProducts],
+    [],
   );
 
   const openCartItemDialog = useCallback(
@@ -273,8 +276,12 @@ export function PosScreen() {
       }
       if (event.key === "Enter" && focusMode === "products") {
         event.preventDefault();
-        if (!activeProduct) return;
-        openQtyForProduct(safeProductIndex);
+        // Right after fast typing (or a barcode scan) the list still shows the previous
+        // search. Look up what is typed now, or Enter would sell the wrong product.
+        const product =
+          deferredQuery === query ? activeProduct : searchProducts(query)[safeProductIndex]?.product;
+        if (!product) return;
+        openQtyForProduct(product, safeProductIndex);
         return;
       }
       if (event.key === "Enter" && focusMode === "cart") {
@@ -292,6 +299,9 @@ export function PosScreen() {
     [
       activeCartLine,
       activeProduct,
+      deferredQuery,
+      query,
+      searchProducts,
       filteredProducts.length,
       focusMode,
       hasBlockingDialog,
@@ -340,7 +350,7 @@ export function PosScreen() {
 
       <div className="rounded-lg border border-border bg-card p-3 lg:flex-none">
         <Input
-          aria-label="Global Search"
+          aria-label="Cari produk"
           autoFocus
           onChange={(event) => {
             setQuery(event.target.value);
@@ -353,7 +363,7 @@ export function PosScreen() {
           value={query}
         />
         <Link className="mt-2 inline-block text-xs text-primary underline underline-offset-2" href="/app/settings/printer">
-          Ubah pengaturan QZ Tray
+          Pengaturan printer
         </Link>
       </div>
 
@@ -372,7 +382,7 @@ export function PosScreen() {
             }}
             onSubmit={(product) => {
               const idx = filteredProducts.findIndex((row) => row.id_produk === product.id_produk);
-              if (idx >= 0) openQtyForProduct(idx);
+              if (idx >= 0) openQtyForProduct(filteredProducts[idx], idx);
             }}
             results={filteredProductResults}
           />
@@ -385,6 +395,7 @@ export function PosScreen() {
             onSelect={(idx) => {
               setCartIndex(idx);
               setFocusMode("cart");
+              openCartItemDialog(idx);
             }}
           />
         </div>
@@ -405,111 +416,127 @@ export function PosScreen() {
         </div>
       </div>
 
-      <PosQtyDialog
-        key={`qty-${qtyDialogKey}`}
-        defaultQty="1"
-        defaultUnitMutasi={qtyDefaultUnit}
-        integerOnly={activeProductIsPackage}
-        onClose={() => setQtyOpen(false)}
-        onConfirm={(payload) => {
-          try {
-            if (!activeProduct) return;
-            const qty = activeProductIsPackage
-              ? normalizePackageQtyInput(payload.qty)
-              : normalizeQuantityInput(payload.qty);
-            const options = getEffectiveUnitOptions(activeProduct);
-            const selected = options.find((item) => item.unit_mutasi === payload.unit_mutasi) ?? options[0];
-            upsertLine(activeProduct, qty, selected);
-            setQtyOpen(false);
-            setFocusMode("products");
+      {/* Closed dialogs are removed at once. While one is still fading out it keeps the
+          keyboard focus, and the first letters of the next search would be lost. */}
+      {qtyOpen ? (
+        <PosQtyDialog
+          key={`qty-${qtyDialogKey}`}
+          defaultQty="1"
+          defaultUnitMutasi={qtyDefaultUnit}
+          integerOnly={qtyProductIsPackage}
+          onClose={() => setQtyOpen(false)}
+          onConfirm={(payload) => {
+            try {
+              if (!qtyProduct) return;
+              const qty = qtyProductIsPackage
+                ? normalizePackageQtyInput(payload.qty)
+                : normalizeQuantityInput(payload.qty);
+              const options = getEffectiveUnitOptions(qtyProduct);
+              const selected = options.find((item) => item.unit_mutasi === payload.unit_mutasi) ?? options[0];
+              upsertLine(qtyProduct, qty, selected);
+              setQtyOpen(false);
+              setFocusMode("products");
+              searchRef.current?.focus();
+            } catch {
+              // keep dialog open for correction
+            }
+          }}
+          open={qtyOpen}
+          productName={qtyProduct?.nama_produk}
+          stockProduct={qtyProduct}
+          unitOptions={qtyProduct ? getEffectiveUnitOptions(qtyProduct) : []}
+        />
+      ) : null}
+
+      {cartItemOpen ? (
+        <PosCartItemDialog
+          key={`cart-item-${cartItemDialogKey}`}
+          line={editingCartLine}
+          stockProduct={products.find((product) => product.id_produk === editingCartLine?.id_produk)}
+          onClose={() => setCartItemOpen(false)}
+          onDelete={() => {
+            setCartItemOpen(false);
+            setDeleteDialogKey((prev) => prev + 1);
+            setDeleteOpen(true);
+          }}
+          onConfirm={({ qty, finalSubtotal }) => {
+            if (editingCartIndex === null) return;
+            updateLineBySubtotal(editingCartIndex, qty, finalSubtotal);
+            setCartItemOpen(false);
             searchRef.current?.focus();
-          } catch {
-            // keep dialog open for correction
-          }
-        }}
-        open={qtyOpen}
-        productName={activeProduct?.nama_produk}
-        unitOptions={activeProduct ? getEffectiveUnitOptions(activeProduct) : []}
-      />
+          }}
+          open={cartItemOpen}
+        />
+      ) : null}
 
-      <PosCartItemDialog
-        key={`cart-item-${cartItemDialogKey}`}
-        line={editingCartIndex === null ? undefined : lines[editingCartIndex]}
-        onClose={() => setCartItemOpen(false)}
-        onDelete={() => {
-          setCartItemOpen(false);
-          setDeleteDialogKey((prev) => prev + 1);
-          setDeleteOpen(true);
-        }}
-        onConfirm={({ qty, finalSubtotal }) => {
-          if (editingCartIndex === null) return;
-          updateLineBySubtotal(editingCartIndex, qty, finalSubtotal);
-          setCartItemOpen(false);
-          searchRef.current?.focus();
-        }}
-        open={cartItemOpen}
-      />
+      {deleteOpen ? (
+        <PosRemoveDialog
+          key={`delete-${deleteDialogKey}`}
+          itemName={activeCartLine?.nama_produk}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={() => {
+            removeAt(safeCartIndex);
+            setDeleteOpen(false);
+            searchRef.current?.focus();
+          }}
+          open={deleteOpen}
+        />
+      ) : null}
 
-      <PosRemoveDialog
-        key={`delete-${deleteDialogKey}`}
-        itemName={activeCartLine?.nama_produk}
-        onClose={() => setDeleteOpen(false)}
-        onConfirm={() => {
-          removeAt(safeCartIndex);
-          setDeleteOpen(false);
-          searchRef.current?.focus();
-        }}
-        open={deleteOpen}
-      />
+      {voidOpen ? (
+        <PosRemoveDialog
+          confirmLabel="Kosongkan"
+          description="Semua item, diskon, dan catatan transaksi akan dihapus."
+          key={`void-${voidDialogKey}`}
+          onClose={() => setVoidOpen(false)}
+          onConfirm={() => {
+            setVoidOpen(false);
+            resetTransactionDraft();
+          }}
+          open={voidOpen}
+          title="Kosongkan transaksi?"
+        />
+      ) : null}
 
-      <PosRemoveDialog
-        confirmLabel="Void transaksi"
-        description="Semua item, diskon, dan catatan transaksi akan dihapus."
-        key={`void-${voidDialogKey}`}
-        onClose={() => setVoidOpen(false)}
-        onConfirm={() => {
-          setVoidOpen(false);
-          resetTransactionDraft();
-        }}
-        open={voidOpen}
-        title="Void transaksi?"
-      />
+      {paymentOpen ? (
+        <PosPaymentDialog
+          key={`payment-${paymentDialogKey}`}
+          lines={checkoutLines}
+          onClose={() => setPaymentOpen(false)}
+          onSubmit={async ({ amountReceived }) => {
+            const saved = await submitCheckout({
+              lines: checkoutLines,
+              payment_method: paymentMethod,
+              amount_received: amountReceived,
+              order_discount: totals.orderDiscount,
+              note,
+            });
+            setPaymentOpen(false);
+            resetTransactionDraft();
+            promptReceipt(saved);
+          }}
+          open={paymentOpen}
+          orderDiscount={totals.orderDiscount}
+          paymentMethod={paymentMethod}
+        />
+      ) : null}
 
-      <PosPaymentDialog
-        key={`payment-${paymentDialogKey}`}
-        lines={checkoutLines}
-        onClose={() => setPaymentOpen(false)}
-        onSubmit={async ({ amountReceived }) => {
-          const saved = await submitCheckout({
-            lines: checkoutLines,
-            payment_method: paymentMethod,
-            amount_received: amountReceived,
-            order_discount: totals.orderDiscount,
-            note,
-          });
-          setPaymentOpen(false);
-          resetTransactionDraft();
-          promptReceipt(saved);
-        }}
-        open={paymentOpen}
-        orderDiscount={totals.orderDiscount}
-        paymentMethod={paymentMethod}
-      />
-
-      <PosReceiptPrompt
-        key={pendingTransaction?.id_transaksi ?? "receipt-prompt"}
-        onPrint={async () => {
-          await printOnceAndClose(printerSettings);
-        }}
-        onSkip={() => {
-          closePrompt();
-        }}
-        open={Boolean(pendingTransaction)}
-        printError={printError ?? checkoutError}
-        printing={printing}
-        transaction={pendingTransaction}
-        variant={receiptPromptVariant}
-      />
+      {pendingTransaction ? (
+        <PosReceiptPrompt
+          key={pendingTransaction?.id_transaksi ?? "receipt-prompt"}
+          onPrint={async () => {
+            await printOnceAndClose(printerSettings);
+          }}
+          onSkip={() => {
+            closePrompt();
+          }}
+          open={Boolean(pendingTransaction)}
+          printError={printError ?? checkoutError}
+          printing={printing}
+          transaction={pendingTransaction}
+          variant={receiptPromptVariant}
+        />
+      ) : null}
     </section>
   );
 }

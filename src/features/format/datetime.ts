@@ -1,3 +1,13 @@
+// Today in Jakarta as yyyy-mm-dd, the format of <input type="date">.
+export function getJakartaDate(now = Date.now()) {
+  return new Date(now + 7 * 60 * 60 * 1_000).toISOString().slice(0, 10);
+}
+
+// yyyy-mm-dd to dd-mm-yyyy
+export function formatCalendarDate(value: string) {
+  return value.split("-").reverse().join("-");
+}
+
 export function formatJakartaDateTime(input: Date | number) {
   const value = typeof input === "number" ? new Date(input) : input;
   const parts = new Intl.DateTimeFormat("id-ID", {

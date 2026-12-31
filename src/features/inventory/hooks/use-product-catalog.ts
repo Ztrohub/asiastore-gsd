@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { offlineDb, type ProductRecord, type SyncQueueRecord } from "@/lib/offline/db";
+import { normalizeAlternateNames } from "@/lib/inventory/alternate-names";
 import { normalizeProductMarketplace } from "@/lib/inventory/marketplace";
 import { derivePackageCatalogRow } from "@/lib/inventory/package";
+import { buildStockAdjustmentMutationEvent } from "@/lib/inventory/mutation-event";
+import { QUEUE_CHANGED_EVENT } from "@/lib/offline/connectivity-events";
+import { roundStock } from "@/lib/inventory/quantity";
+import { recordStockEvent } from "@/lib/offline/stock-events";
 import { enqueueDelta, markAcked } from "@/lib/offline/sync-queue";
 import { normalizeProductUom } from "@/lib/inventory/uom";
 import { postProductUpserts } from "@/lib/offline/inventory-sync-transport";
@@ -22,6 +27,10 @@ import {
 type ProductInput = {
   id_produk?: string;
   nama_produk: string;
+  // Left out: keep the stored value.
+  alternate_names?: string[];
+  harga_beli?: number | null;
+  harga_beli_unit_besar?: number | null;
   sku?: string;
   harga_jual: number;
   harga_jual_unit_besar?: number;
@@ -47,6 +56,7 @@ type ProductInput = {
 };
 
 const PRODUCT_SYNC_CURSOR_KEY = "inventory_products_last_sync_cursor";
+const PRODUCT_SYNC_ROLE_KEY = "inventory_products_last_sync_role";
 const PRODUCT_CATALOG_POLL_MS = 30_000;
 const PRODUCT_SYNC_CURSOR_FUTURE_TOLERANCE_MS = 5 * 60 * 1_000;
 const DEFAULT_PACKAGE_UNIT = "paket";
@@ -190,11 +200,18 @@ function resolveCatalogProducts(rows: ProductRecord[]) {
   );
 }
 
+// "delta" tells the server to leave stock alone: every stock change travels as its own
+// mutation. Rows queued by older app versions have no stock_mode and still send
+// absolute stock.
+function toProductSyncPayload(product: ProductRecord) {
+  return { ...product, stock_mode: "delta" as const };
+}
+
 async function queueProductSync(product: ProductRecord) {
   return enqueueDelta({
     entityType: "inventory_product",
     entityId: product.id_produk,
-    deltaPayload: JSON.stringify(product),
+    deltaPayload: JSON.stringify(toProductSyncPayload(product)),
     allowNegativeStock: true,
   });
 }
@@ -214,14 +231,18 @@ function getPendingLocalProductLocks(queueRows: SyncQueueRecord[]) {
       pendingProductIds.add(row.entityId);
       continue;
     }
-    if (row.entityType !== "inventory_mutation") {
+    if (row.entityType !== "inventory_mutation" && row.entityType !== "stock_receipt") {
       continue;
     }
     try {
-      const payload = JSON.parse(row.deltaPayload) as { id_produk?: string };
+      const payload = JSON.parse(row.deltaPayload) as {
+        id_produk?: string;
+        touched_product_ids?: string[];
+      };
       if (payload.id_produk) {
         pendingMutationProductIds.add(payload.id_produk);
       }
+      payload.touched_product_ids?.forEach((id) => pendingMutationProductIds.add(id));
     } catch {
       // Ignore malformed payload and keep best-effort server merge behavior.
     }
@@ -230,10 +251,7 @@ function getPendingLocalProductLocks(queueRows: SyncQueueRecord[]) {
   return { pendingProductIds, pendingMutationProductIds };
 }
 
-export async function persistProductCatalog(input: ProductInput) {
-  const now = Date.now();
-  const existing =
-    input.id_produk ? await offlineDb.products.get(input.id_produk) : undefined;
+function buildCatalogProduct(input: ProductInput, existing: ProductRecord | undefined, now: number) {
   const productKind = normalizeProductKind(input.product_kind ?? existing?.product_kind);
   validatePrice(input.harga_jual, productKind === "PACKAGE" ? 0 : 100);
   validateOptionalPrice(input.harga_jual_unit_besar);
@@ -246,7 +264,7 @@ export async function persistProductCatalog(input: ProductInput) {
     throw new Error("Produk paket harus memiliki komponen.");
   }
   const specialPrices = normalizeSpecialPriceInput(input.special_prices, existing?.special_prices);
-  const product: ProductRecord = normalizeProductUom({
+  return normalizeProductUom({
     ...(existing ?? {
       id_produk: input.id_produk ?? crypto.randomUUID(),
       nama_produk: "",
@@ -256,6 +274,15 @@ export async function persistProductCatalog(input: ProductInput) {
       updatedAt: now,
     }),
     nama_produk: input.nama_produk.trim(),
+    alternate_names:
+      input.alternate_names === undefined
+        ? existing?.alternate_names
+        : normalizeAlternateNames(input.alternate_names, input.nama_produk),
+    harga_beli: input.harga_beli === undefined ? existing?.harga_beli : input.harga_beli,
+    harga_beli_unit_besar:
+      input.harga_beli_unit_besar === undefined
+        ? existing?.harga_beli_unit_besar
+        : input.harga_beli_unit_besar,
     product_kind: productKind,
     package_items: normalizedPackageItems,
     sku:
@@ -266,14 +293,9 @@ export async function persistProductCatalog(input: ProductInput) {
       productKind === "PACKAGE"
         ? undefined
         : input.harga_jual_unit_besar ?? optionalNumber(existing?.harga_jual_unit_besar),
-    stok_saat_ini: Math.max(0, Math.trunc(input.stok_saat_ini ?? existing?.stok_saat_ini ?? 0)),
-    stok_unit_besar_saat_ini:
-      productKind === "PACKAGE"
-        ? 0
-        : Math.max(
-            0,
-            Math.trunc(input.stok_unit_besar_saat_ini ?? existing?.stok_unit_besar_saat_ini ?? 0),
-          ),
+    // Stock changes are applied afterwards as mutations, never overwritten here.
+    stok_saat_ini: existing?.stok_saat_ini ?? 0,
+    stok_unit_besar_saat_ini: existing?.stok_unit_besar_saat_ini ?? 0,
     is_active: input.is_active ?? existing?.is_active ?? true,
     unit_small_name:
       productKind === "PACKAGE"
@@ -306,19 +328,101 @@ export async function persistProductCatalog(input: ProductInput) {
     special_prices: specialPrices,
     updatedAt: now,
   });
+}
+
+// Saves the product and queues it. Call it inside a "rw" transaction that covers
+// products and syncQueue.
+export async function saveProductRecord(
+  input: ProductInput,
+  existing: ProductRecord | undefined,
+  now: number,
+) {
+  const product = buildCatalogProduct(input, existing, now);
   await offlineDb.products.put(product);
-  const queueId = await queueProductSync(product);
+  return { product, queueId: await queueProductSync(product) };
+}
+
+function getStockChanges(input: ProductInput, product: ProductRecord) {
+  if ((product.product_kind ?? "NORMAL") === "PACKAGE") return [];
+  const targets = [
+    { unit: "SMALL" as const, target: input.stok_saat_ini, current: product.stok_saat_ini },
+    {
+      unit: "LARGE" as const,
+      target: input.stok_unit_besar_saat_ini,
+      current: product.stok_unit_besar_saat_ini ?? 0,
+    },
+  ];
+  return targets.flatMap(({ unit, target, current }) => {
+    if (target === undefined || !Number.isFinite(target)) return [];
+    const delta = roundStock(target - current);
+    return delta === 0 ? [] : [{ unit, delta }];
+  });
+}
+
+export async function persistProductCatalog(input: ProductInput) {
+  const now = Date.now();
+  const session = await offlineDb.localSessions.get("active");
+
+  const { product, queueId } = await offlineDb.transaction(
+    "rw",
+    offlineDb.products,
+    offlineDb.inventoryMutationEvents,
+    offlineDb.syncQueue,
+    async () => {
+      const existing = input.id_produk ? await offlineDb.products.get(input.id_produk) : undefined;
+      const { product: base, queueId } = await saveProductRecord(input, existing, now);
+
+      const changes = getStockChanges(input, base);
+      if (changes.length > 0 && !session?.userId) {
+        throw new Error("Sesi user tidak ditemukan.");
+      }
+      const product = { ...base };
+      for (const [index, change] of changes.entries()) {
+        await recordStockEvent(
+          buildStockAdjustmentMutationEvent({
+            id_transaksi: `product-edit-${base.id_produk}-${now}`,
+            id_produk: base.id_produk,
+            id_user: session!.userId,
+            delta_qty: change.delta,
+            unit_mutasi: change.unit,
+            logical_clock: index + 1,
+          }),
+        );
+        if (change.unit === "SMALL") {
+          product.stok_saat_ini = roundStock(product.stok_saat_ini + change.delta);
+        } else {
+          product.stok_unit_besar_saat_ini = roundStock(
+            (product.stok_unit_besar_saat_ini ?? 0) + change.delta,
+          );
+        }
+      }
+      return { product, queueId };
+    },
+  );
 
   if (isRuntimeOnline()) {
     try {
-      await postProductUpserts([product]);
+      await postProductUpserts([toProductSyncPayload(product)]);
       await markAcked(queueId);
+      // Send the stock change right after the product instead of on the next tick.
+      window.dispatchEvent(new Event(QUEUE_CHANGED_EVENT));
     } catch {
       // Keep queue pending for retry loop.
     }
   }
 
   return product;
+}
+
+async function fetchCatalog(cursor: string | undefined) {
+  const response = await fetch(buildProductCursorQuery(cursor), { cache: "no-store" });
+  if (!response.ok) return undefined;
+  return (await response.json()) as {
+    ok: boolean;
+    cursor?: unknown;
+    role?: string;
+    products?: Array<ProductRecord & { updatedAt?: unknown }>;
+  };
 }
 
 export function useProductCatalog() {
@@ -340,16 +444,17 @@ export function useProductCatalog() {
     syncPassRef.current = (async () => {
       try {
         const lastCursor = await getProductSyncCursor();
-        const url = buildProductCursorQuery(lastCursor);
-        const response = await fetch(url, { cache: "no-store" });
-        if (!response.ok) return;
-        const payload = (await response.json()) as {
-          ok: boolean;
-          cursor?: unknown;
-          products?: Array<ProductRecord & { updatedAt?: unknown }>;
-        };
-        const serverProducts = payload.products;
-        if (!payload.ok || !serverProducts) return;
+        let payload = await fetchCatalog(lastCursor);
+        // The server leaves out purchase prices for a cashier. When the owner logs in on
+        // the same device, fetch the whole catalog once so the prices are complete.
+        const role = payload?.role;
+        const roleChanged =
+          role !== undefined && role !== (await offlineDb.appMeta.get(PRODUCT_SYNC_ROLE_KEY))?.value;
+        if (roleChanged && role === "OWNER" && lastCursor) {
+          payload = await fetchCatalog(undefined);
+        }
+        const serverProducts = payload?.products;
+        if (!payload?.ok || !serverProducts) return;
         const serverUpdatedAts = serverProducts
           .map((product) => parseUpdatedAtForCursor(product.updatedAt))
           .filter((value): value is number => typeof value === "number");
@@ -359,25 +464,32 @@ export function useProductCatalog() {
           resolveCursor(payload.cursor, maxFromRows ? String(maxFromRows) : lastCursor) ??
           (maxFromRows ? String(maxFromRows) : undefined) ??
           lastCursor;
-        const queueRows = await offlineDb.syncQueue
-          .where("entityType")
-          .anyOf("inventory_product", "inventory_mutation")
-          .toArray();
-        const unresolvedLocalDeltas = queueRows.filter(
-          (row) => row.status === "pending" || row.status === "sent",
-        ).length;
-        const { pendingProductIds, pendingMutationProductIds } =
-          getPendingLocalProductLocks(queueRows);
 
-        await offlineDb.transaction("rw", offlineDb.products, async () => {
+        // Read the queue in the same transaction as the write, so a sale saved in
+        // between cannot have its local stock overwritten by older server stock.
+        await offlineDb.transaction("rw", offlineDb.products, offlineDb.syncQueue, async () => {
+          const queueRows = await offlineDb.syncQueue
+            .where("entityType")
+            .anyOf("inventory_product", "inventory_mutation", "stock_receipt")
+            .toArray();
+          const { pendingProductIds, pendingMutationProductIds } =
+            getPendingLocalProductLocks(queueRows);
           for (const product of serverProducts) {
             const hasLocalPendingChanges =
               pendingProductIds.has(product.id_produk) ||
               pendingMutationProductIds.has(product.id_produk);
-            if (unresolvedLocalDeltas > 0 && hasLocalPendingChanges) {
+            if (hasLocalPendingChanges) {
               continue;
             }
+            const local =
+              product.harga_beli === undefined
+                ? await offlineDb.products.get(product.id_produk)
+                : undefined;
             await offlineDb.products.put({
+              ...(local && {
+                harga_beli: local.harga_beli,
+                harga_beli_unit_besar: local.harga_beli_unit_besar,
+              }),
               ...normalizeProductUom(product),
               updatedAt: normalizeUpdatedAt(product.updatedAt),
             });
@@ -385,6 +497,9 @@ export function useProductCatalog() {
         });
         if (typeof nextCursor === "string") {
           await setProductSyncCursor(nextCursor);
+        }
+        if (roleChanged) {
+          await offlineDb.appMeta.put({ key: PRODUCT_SYNC_ROLE_KEY, value: role });
         }
         await refreshLocal();
       } catch {

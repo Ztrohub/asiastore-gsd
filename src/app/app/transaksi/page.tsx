@@ -6,7 +6,7 @@ export default function TransactionsPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">Transaksi</h1>
         <p className="text-sm text-muted-foreground">
-          Riwayat transaksi lokal dengan filter tanggal dan detail item expandable.
+          Riwayat transaksi di perangkat ini, bisa disaring menurut tanggal.
         </p>
       </header>
       <PosTransactionsScreen />

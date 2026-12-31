@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { truncateQuantityToSingleDecimal } from "@/lib/inventory/quantity";
 import { createPosShortId } from "@/lib/transactions/pos-transaction-id";
 import {
   offlineDb,
@@ -124,33 +125,46 @@ export async function persistPosTransaction(input: CheckoutInput) {
     createdAt: now,
   };
 
-  await offlineDb.transaction("rw", offlineDb.posTransactions, offlineDb.syncQueue, async () => {
-    await offlineDb.posTransactions.put(payload);
-    await offlineDb.syncQueue.add({
-      status: "pending",
-      attemptCount: 0,
-      nextRetryAt: now,
-      entityType: "pos_transaction",
-      entityId: payload.id_transaksi,
-      deltaPayload: JSON.stringify(payload),
-      allowNegativeStock: true,
-      createdAt: now,
-    });
-  });
-
-  let logicalClock = 1;
-  for (const line of normalizedLines) {
-    for (const effect of line.stock_effect_snapshot?.effects ?? []) {
-      await persistStockOutMutation({
-        id_transaksi: payload.id_transaksi,
-        id_produk: effect.id_produk,
-        delta_qty: Math.abs(effect.qty_delta),
-        unit_mutasi: effect.unit_mutasi,
-        logical_clock: logicalClock,
+  // The sale and its stock changes are saved together, or not at all.
+  await offlineDb.transaction(
+    "rw",
+    [
+      offlineDb.localSessions,
+      offlineDb.posTransactions,
+      offlineDb.products,
+      offlineDb.inventoryMutationEvents,
+      offlineDb.syncQueue,
+    ],
+    async () => {
+      await offlineDb.posTransactions.put(payload);
+      await offlineDb.syncQueue.add({
+        status: "pending",
+        attemptCount: 0,
+        nextRetryAt: now,
+        entityType: "pos_transaction",
+        entityId: payload.id_transaksi,
+        deltaPayload: JSON.stringify(payload),
+        allowNegativeStock: true,
+        createdAt: now,
       });
-      logicalClock += 1;
-    }
-  }
+
+      let logicalClock = 1;
+      for (const line of normalizedLines) {
+        for (const effect of line.stock_effect_snapshot?.effects ?? []) {
+          const quantity = truncateQuantityToSingleDecimal(Math.abs(effect.qty_delta));
+          if (quantity === 0) continue;
+          await persistStockOutMutation({
+            id_transaksi: payload.id_transaksi,
+            id_produk: effect.id_produk,
+            delta_qty: quantity,
+            unit_mutasi: effect.unit_mutasi,
+            logical_clock: logicalClock,
+          });
+          logicalClock += 1;
+        }
+      }
+    },
+  );
 
   return payload;
 }

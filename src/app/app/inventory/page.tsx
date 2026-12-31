@@ -6,7 +6,7 @@ export default function InventoryPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">Inventori</h1>
         <p className="text-sm text-muted-foreground">
-          Tambah produk, atur harga/status, dan stock in.
+          Tambah produk, atur harga/status, dan stok masuk.
         </p>
       </header>
       <InventoryTabs />

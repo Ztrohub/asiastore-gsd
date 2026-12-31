@@ -85,7 +85,7 @@ describe("inventory product tab contract", () => {
     render(<InventoryTabs />);
     expect(screen.getByRole("tab", { name: "Produk" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Paket" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Stock In" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Stok Masuk" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Marketplace" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Stock Adjustment" })).not.toBeInTheDocument();
   });
@@ -364,7 +364,7 @@ describe("inventory product tab contract", () => {
   it("uses fuzzy search ordering and highlights matched product-name segments", () => {
     render(<InventoryTabs />);
 
-    fireEvent.change(screen.getAllByPlaceholderText("Cari nama atau SKU...")[0], {
+    fireEvent.change(screen.getAllByPlaceholderText("Cari nama, nama lain, atau SKU...")[0], {
       target: { value: "tbruk kopi" },
     });
 

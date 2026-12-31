@@ -1,6 +1,5 @@
-import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { decodeSession, SESSION_COOKIE_NAME } from "@/lib/auth/server-session";
+import { authorizeSession } from "@/lib/auth/authorize";
 import { prisma } from "@/lib/db/prisma";
 import { applyInventoryDeltaBatch, type InventoryDeltaEvent } from "@/lib/db/inventory-replay";
 import { isValidInventoryDeltaEvent } from "@/lib/sync/inventory-delta-validation";
@@ -11,25 +10,8 @@ type SyncDeltaBody = {
 const MAX_SYNC_EVENTS_PER_BATCH = 200;
 
 export async function POST(request: NextRequest) {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) {
-    return NextResponse.json({ ok: false, results: [] }, { status: 401 });
-  }
-
-  const session = decodeSession(token);
+  const session = await authorizeSession();
   if (!session) {
-    return NextResponse.json({ ok: false, results: [] }, { status: 401 });
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { id: true, isActive: true, role: true, passwordVersion: true },
-  });
-  if (!user || !user.isActive) {
-    return NextResponse.json({ ok: false, results: [] }, { status: 401 });
-  }
-  if (user.passwordVersion !== session.passwordVersion || user.role !== session.role) {
     return NextResponse.json({ ok: false, results: [] }, { status: 401 });
   }
 
@@ -58,11 +40,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, results: [], message: "Payload event tidak valid." }, { status: 400 });
   }
 
-  const hasUserMismatch = body.events.some((event) => event.id_user && event.id_user !== session.userId);
-  if (hasUserMismatch) {
-    return NextResponse.json({ ok: false, results: [], message: "User event tidak sesuai sesi." }, { status: 400 });
-  }
-  const sanitizedEvents = body.events.map((event) => ({ ...event, id_user: session.userId }));
+  // Cashiers share devices, so a device can still hold stock changes made by the previous
+  // user. Keep their name on the event; an unknown user falls back to the current one.
+  const userIds = [...new Set(body.events.flatMap((event) => (event.id_user ? [event.id_user] : [])))];
+  const knownUsers = await prisma.user.findMany({
+    where: { id: { in: userIds } },
+    select: { id: true },
+  });
+  const knownIds = new Set(knownUsers.map((user) => user.id));
+  const sanitizedEvents = body.events.map((event) => ({
+    ...event,
+    id_user: event.id_user && knownIds.has(event.id_user) ? event.id_user : session.userId,
+  }));
 
   const replay = await applyInventoryDeltaBatch(sanitizedEvents);
   return NextResponse.json({

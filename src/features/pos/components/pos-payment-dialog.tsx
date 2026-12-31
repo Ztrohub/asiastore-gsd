@@ -15,7 +15,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { posDialogClass } from "@/features/pos/lib/dialog-size";
+import { RupiahInput } from "@/components/ui/rupiah-input";
 import { formatCurrencyIdr } from "@/features/format/currency";
 import {
   computeCheckoutTotals,
@@ -23,6 +24,8 @@ import {
   type PosPaymentMethod,
 } from "@/features/pos/hooks/use-pos-checkout";
 import { formatQuantityForDisplay } from "@/lib/inventory/quantity";
+
+const CASH_NOTES = [20_000, 50_000, 100_000];
 
 type PosPaymentDialogProps = {
   open: boolean;
@@ -41,8 +44,8 @@ export function PosPaymentDialog({
   onClose,
   onSubmit,
 }: PosPaymentDialogProps) {
-  const [amountReceivedInput, setAmountReceivedInput] = useState(
-    String(computeCheckoutTotals(lines, orderDiscount).total),
+  const [amountReceived, setAmountReceived] = useState<number | null>(
+    computeCheckoutTotals(lines, orderDiscount).total,
   );
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -54,7 +57,7 @@ export function PosPaymentDialog({
     });
 
   const totals = useMemo(() => computeCheckoutTotals(lines, orderDiscount), [lines, orderDiscount]);
-  const rawAmountReceived = Math.max(0, Math.trunc(Number(amountReceivedInput || "0")));
+  const rawAmountReceived = amountReceived ?? 0;
   const change = Math.max(0, rawAmountReceived - totals.total);
 
   const submit = async () => {
@@ -86,6 +89,7 @@ export function PosPaymentDialog({
   return (
     <Dialog onOpenChange={(state) => !state && onClose()} open={open}>
       <DialogContent
+        className={posDialogClass}
         onKeyDown={(event) => {
           if (
             (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
@@ -111,7 +115,7 @@ export function PosPaymentDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-52 space-y-1 overflow-auto rounded-md border border-border bg-background/40 p-2 text-sm">
+        <div className="max-h-[min(13rem,20dvh)] space-y-1 overflow-auto rounded-md border border-border bg-background/40 p-2 text-base 2xl:text-lg">
           {lines.map((line, lineIndex) => {
             const breakdown = line.pricing_snapshot?.breakdown ?? [];
             const automaticSubtotal =
@@ -125,7 +129,7 @@ export function PosPaymentDialog({
               <div className="min-w-0">
                 <p className="truncate font-medium">{line.nama_produk}</p>
                 {breakdown.length > 0 ? (
-                  <div className="space-y-0.5 text-xs text-muted-foreground">
+                  <div className="space-y-0.5 text-sm 2xl:text-base text-muted-foreground">
                     {breakdown.map((row, breakdownIndex) => (
                       <p key={`${line.id_produk}-breakdown-${breakdownIndex}`}>
                         {formatQuantityForDisplay(row.qty)} x {formatCurrencyIdr(row.unit_price)}
@@ -133,15 +137,15 @@ export function PosPaymentDialog({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-sm 2xl:text-base text-muted-foreground">
                     {formatQuantityForDisplay(line.qty)} x {formatCurrencyIdr(line.unit_price)}
                   </p>
                 )}
               </div>
               <div className="text-right">
-                <p className="text-xs">{formatCurrencyIdr(automaticSubtotal)}</p>
+                <p>{formatCurrencyIdr(automaticSubtotal)}</p>
                 {(line.line_discount ?? 0) > 0 ? (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-sm 2xl:text-base text-muted-foreground">
                     - {formatCurrencyIdr(line.line_discount ?? 0)}
                   </p>
                 ) : null}
@@ -151,33 +155,36 @@ export function PosPaymentDialog({
           })}
         </div>
 
-        <div className="space-y-1 rounded-md border border-border bg-muted/30 p-2 text-sm">
+        <div className="space-y-1 rounded-md border border-border bg-muted/30 p-2 text-base 2xl:text-lg">
           <div className="flex items-center justify-between">
             <span>Subtotal</span>
             <span>{formatCurrencyIdr(totals.subtotal)}</span>
           </div>
-          <div className="flex items-center justify-between">
-            <span>Diskon Item</span>
-            <span>- {formatCurrencyIdr(totals.itemDiscount)}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span>Diskon Total</span>
-            <span>- {formatCurrencyIdr(totals.orderDiscount)}</span>
-          </div>
+          {totals.itemDiscount > 0 ? (
+            <div className="flex items-center justify-between">
+              <span>Diskon Item</span>
+              <span>- {formatCurrencyIdr(totals.itemDiscount)}</span>
+            </div>
+          ) : null}
+          {totals.orderDiscount > 0 ? (
+            <div className="flex items-center justify-between">
+              <span>Diskon Total</span>
+              <span>- {formatCurrencyIdr(totals.orderDiscount)}</span>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between border-t border-border/80 pt-1 font-semibold">
             <span>Total</span>
-            <span>{formatCurrencyIdr(totals.total)}</span>
+            <span className="text-3xl">{formatCurrencyIdr(totals.total)}</span>
           </div>
         </div>
 
         {paymentMethod === "cash" ? (
           <div className="space-y-1">
-            <label className="space-y-1 text-sm">
+            <label className="space-y-1 text-base 2xl:text-lg">
               <span>Uang diterima</span>
-              <Input
+              <RupiahInput
                 autoFocus
-                inputMode="numeric"
-                onChange={(event) => setAmountReceivedInput(event.target.value)}
+                onValueChange={setAmountReceived}
                 onFocus={(event) => event.currentTarget.select()}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -186,19 +193,41 @@ export function PosPaymentDialog({
                   }
                 }}
                 ref={amountInputRef}
-                value={amountReceivedInput}
+                value={amountReceived}
               />
             </label>
-            <p className="text-sm">Kembalian: {formatCurrencyIdr(change)}</p>
+            {/* Mouse and touch extras. Not tab stops, so typing then Enter works as before. */}
+            <div className="flex flex-wrap gap-2 pt-1.5">
+              {[totals.total, ...CASH_NOTES.filter((note) => note > totals.total)].map((amount, index) => (
+                <Button
+                  className="h-9 text-base"
+                  key={amount}
+                  onClick={() => {
+                    setAmountReceived(amount);
+                    setError(null);
+                    amountInputRef.current?.focus();
+                  }}
+                  size="sm"
+                  tabIndex={-1}
+                  type="button"
+                  variant="outline"
+                >
+                  {index === 0 ? "Uang pas" : formatCurrencyIdr(amount)}
+                </Button>
+              ))}
+            </div>
+            <p className="text-base 2xl:text-lg">
+              Kembalian: <span className="text-2xl font-semibold">{formatCurrencyIdr(change)}</span>
+            </p>
           </div>
         ) : (
-          <div className="space-y-1 text-sm">
+          <div className="space-y-1 text-base 2xl:text-lg">
             <p>Nominal transfer: {formatCurrencyIdr(totals.total)}</p>
-            <p className="text-xs text-muted-foreground">Tekan Enter pada tombol proses untuk simpan.</p>
+            <p className="text-sm 2xl:text-base text-muted-foreground">Tekan Enter pada tombol proses untuk simpan.</p>
           </div>
         )}
 
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {error ? <p className="text-base 2xl:text-lg text-destructive">{error}</p> : null}
 
         <DialogFooter>
           <Button

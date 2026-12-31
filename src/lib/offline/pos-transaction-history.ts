@@ -3,6 +3,7 @@ import {
   offlineDb,
   type PosTransactionRecord,
 } from "@/lib/offline/db";
+import { getRetentionStartDate, getSalesRetentionStart } from "@/lib/offline/retention";
 import { normalizePricingSnapshot } from "@/lib/pricing/special-price";
 import {
   buildPosTransactionCursorQuery,
@@ -271,6 +272,69 @@ export async function listLocalPosTransactionsPage(params: {
   };
 }
 
+// True when the dates start before what the device is sure to keep.
+export function isBeyondLocalHistory(filters: PosTransactionFilters) {
+  return [filters.dateFrom, filters.dateTo].some(
+    (date) => Boolean(date) && date < getRetentionStartDate(),
+  );
+}
+
+// One page straight from the server, for dates the device no longer keeps. A sale with
+// an edit that is still waiting to be sent shows this device's version.
+export async function fetchPosTransactionsPage(params: {
+  dateFrom: string;
+  dateTo: string;
+  page: number;
+  pageSize: number;
+}): Promise<PosTransactionPage> {
+  const range = normalizeDateRange(params);
+  const query = new URLSearchParams({
+    from: String(range.start),
+    to: String(range.end),
+    page: String(params.page),
+    page_size: String(params.pageSize),
+  });
+  const response = await fetch(`/api/sync/pos-transactions/history?${query}`, { cache: "no-store" });
+  if (!response.ok) throw new Error("history_unavailable");
+  const body = (await response.json()) as {
+    transactions: PosTransactionServerRecord[];
+    has_more: boolean;
+  };
+  const unsentIds = await getUnsentTransactionIds();
+  const rows: PosTransactionRecord[] = [];
+  for (const transaction of body.transactions) {
+    const local = unsentIds.has(transaction.id_transaksi)
+      ? await offlineDb.posTransactions.get(transaction.id_transaksi)
+      : undefined;
+    rows.push(local ? normalizeLocalTransaction(local) : normalizeServerTransaction(transaction));
+  }
+  return {
+    rows,
+    hasPreviousPage: params.page > 1,
+    hasNextPage: body.has_more,
+    page: params.page,
+    pageSize: params.pageSize,
+  };
+}
+
+// Puts a sale downloaded from older history on this device, so it can be edited here.
+export async function keepTransactionLocally(transaction: PosTransactionRecord) {
+  await offlineDb.transaction("rw", offlineDb.posTransactions, async () => {
+    if (await offlineDb.posTransactions.get(transaction.id_transaksi)) return;
+    await offlineDb.posTransactions.put(transaction);
+  });
+}
+
+async function getUnsentTransactionIds() {
+  const rows = await offlineDb.syncQueue
+    .where("status")
+    .anyOf("pending", "sent", "failed")
+    .toArray();
+  return new Set(
+    rows.filter((row) => row.entityType === "pos_transaction").map((row) => row.entityId),
+  );
+}
+
 export async function syncPosTransactionsFromServer() {
   if (activeSyncPass) {
     return activeSyncPass;
@@ -302,8 +366,19 @@ export async function syncPosTransactionsFromServer() {
       const transactions = payload.transactions;
 
       if (transactions.length > 0) {
-        await offlineDb.transaction("rw", offlineDb.posTransactions, async () => {
+        const retentionStart = await getSalesRetentionStart();
+        await offlineDb.transaction("rw", offlineDb.posTransactions, offlineDb.syncQueue, async () => {
+          const unsentIds = await getUnsentTransactionIds();
           for (const transaction of transactions) {
+            // An edit made on this device that has not been sent yet stays in place.
+            if (unsentIds.has(transaction.id_transaksi)) continue;
+            // Older than this device keeps, and not on it: leave it on the server.
+            if (
+              normalizeTimestamp(transaction.client_timestamp) < retentionStart &&
+              !(await offlineDb.posTransactions.get(transaction.id_transaksi))
+            ) {
+              continue;
+            }
             await offlineDb.posTransactions.put(normalizeServerTransaction(transaction));
           }
         });

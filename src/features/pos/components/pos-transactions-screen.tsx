@@ -21,6 +21,11 @@ import { useReceiptPrinting } from "@/features/pos/hooks/use-receipt-printing";
 import { usePosTransactions } from "@/features/pos/hooks/use-pos-transactions";
 import { formatQuantityForDisplay } from "@/lib/inventory/quantity";
 import type { PosTransactionRecord } from "@/lib/offline/db";
+import { cn } from "@/lib/utils";
+
+// Below md each row becomes a card, so nothing is cut off on a phone.
+const CARD_ROW = "max-md:block max-md:rounded-lg max-md:border max-md:p-2";
+const CARD_CELL = "max-md:block max-md:px-2 max-md:py-0.5 max-md:whitespace-normal";
 
 function resolvePaymentLabel(paymentMethod: "cash" | "bank_transfer") {
   return paymentMethod === "cash" ? "Tunai" : "Transfer";
@@ -52,6 +57,7 @@ export function PosTransactionsScreen() {
     dateTo,
     setDateFrom,
     setDateTo,
+    historyIncomplete,
     goToPreviousPage,
     goToNextPage,
     reload,
@@ -127,19 +133,19 @@ export function PosTransactionsScreen() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={syncing ? "secondary" : "outline"}>
-              {syncing ? "Sinkronisasi..." : "Lokal siap"}
+              {syncing ? "Sinkronisasi..." : "Data lokal siap"}
             </Badge>
             <Button onClick={() => reload()} type="button" variant="outline">
-              Refresh transaksi
+              Muat ulang transaksi
             </Button>
           </div>
         </div>
       </div>
 
       <section className="rounded-xl border border-border bg-card p-4">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">Halaman {page}</p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               disabled={!hasPreviousPage}
               onClick={goToPreviousPage}
@@ -161,15 +167,20 @@ export function PosTransactionsScreen() {
           </div>
         </div>
 
+        {historyIncomplete ? (
+          <p className="mb-3 text-sm text-destructive">
+            Perangkat hanya menyimpan transaksi 90 hari terakhir. Sambungkan internet untuk melihat yang lebih lama.
+          </p>
+        ) : null}
         {loading ? <p className="text-sm text-muted-foreground">Memuat transaksi...</p> : null}
         {!loading && rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Belum ada transaksi pada rentang tanggal ini di database lokal.
+            Belum ada transaksi pada rentang tanggal ini.
           </p>
         ) : null}
         {!loading && rows.length > 0 ? (
-          <Table>
-            <TableHeader>
+          <Table className="max-md:block">
+            <TableHeader className="max-md:hidden">
               <TableRow>
                 <TableHead>Waktu</TableHead>
                 <TableHead>ID</TableHead>
@@ -179,28 +190,31 @@ export function PosTransactionsScreen() {
                 <TableHead>Aksi</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="max-md:block max-md:space-y-3">
               {displayRows.map((row) => {
                 const expanded = expandedTransactionId === row.id_transaksi;
                 return (
                   <Fragment key={row.id_transaksi}>
-                    <TableRow
-                      aria-expanded={expanded}
-                    >
-                      <TableCell>{formatJakartaDateTime(row.client_timestamp)}</TableCell>
-                      <TableCell>
+                    <TableRow aria-expanded={expanded} className={CARD_ROW}>
+                      <TableCell className={CARD_CELL}>{formatJakartaDateTime(row.client_timestamp)}</TableCell>
+                      <TableCell className={CARD_CELL}>
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-foreground">{row.short_id}</p>
                             {row.is_deleted ? <Badge variant="destructive">Terhapus</Badge> : null}
                           </div>
-                          <p className="text-xs text-muted-foreground">{row.id_transaksi}</p>
+                          <p className="text-xs break-all text-muted-foreground">{row.id_transaksi}</p>
+                          {row.review_reason ? (
+                            <p className="text-xs whitespace-normal text-destructive">
+                              Perlu dicek: {row.review_reason}
+                            </p>
+                          ) : null}
                         </div>
                       </TableCell>
-                      <TableCell>{row.kasir_username}</TableCell>
-                      <TableCell>{resolvePaymentLabel(row.payment_method)}</TableCell>
-                      <TableCell>{formatCurrencyIdr(row.total_amount)}</TableCell>
-                      <TableCell>
+                      <TableCell className={CARD_CELL}>{row.kasir_username}</TableCell>
+                      <TableCell className={CARD_CELL}>{resolvePaymentLabel(row.payment_method)}</TableCell>
+                      <TableCell className={cn(CARD_CELL, "font-medium")}>{formatCurrencyIdr(row.total_amount)}</TableCell>
+                      <TableCell className={cn(CARD_CELL, "max-md:pt-2")}>
                         <div className="flex flex-wrap gap-2">
                           <Button
                             aria-label={`Detail transaksi ${row.short_id}`}
@@ -214,13 +228,13 @@ export function PosTransactionsScreen() {
                             {expanded ? "Tutup" : "Detail"}
                           </Button>
                           <Button
-                            aria-label={`Print ulang transaksi ${row.short_id}`}
+                            aria-label={`Cetak ulang transaksi ${row.short_id}`}
                             onClick={() => setPrintTarget(row)}
                             size="sm"
                             type="button"
                             variant="outline"
                           >
-                            Print ulang
+                            Cetak ulang
                           </Button>
                           <Button
                             aria-label={`Edit transaksi ${row.short_id}`}
@@ -235,8 +249,8 @@ export function PosTransactionsScreen() {
                       </TableCell>
                     </TableRow>
                     {expanded ? (
-                      <TableRow key={`${row.id_transaksi}-detail`}>
-                        <TableCell colSpan={6} className="bg-muted/20">
+                      <TableRow className={CARD_ROW} key={`${row.id_transaksi}-detail`}>
+                        <TableCell colSpan={6} className="whitespace-normal bg-muted/20 max-md:block">
                           <div className="space-y-3 py-2">
                             <div className="grid gap-3 md:grid-cols-2">
                               <div className="space-y-1 text-sm">
@@ -317,7 +331,7 @@ export function PosTransactionsScreen() {
           } catch {
             setActionStatus({
               type: "error",
-              message: "Delete transaksi gagal. Coba lagi.",
+              message: "Hapus transaksi gagal. Coba lagi.",
             });
           }
         }}
@@ -357,9 +371,9 @@ export function PosTransactionsScreen() {
       />
 
       <PosRemoveDialog
-        confirmLabel="Print ulang"
+        confirmLabel="Cetak ulang"
         confirmVariant="default"
-        description="Receipt transaksi ini akan dikirim ulang ke printer thermal."
+        description="Struk transaksi ini akan dikirim ulang ke printer thermal."
         onClose={() => setPrintTarget(null)}
         onConfirm={() => {
           if (!printTarget) return;
@@ -368,7 +382,7 @@ export function PosTransactionsScreen() {
             .finally(() => setPrintTarget(null));
         }}
         open={Boolean(printTarget)}
-        title="Print ulang transaksi?"
+        title="Cetak ulang transaksi?"
       />
     </section>
   );

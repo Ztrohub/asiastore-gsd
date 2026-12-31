@@ -1,5 +1,6 @@
 "use client";
 
+import { RupiahInput } from "@/components/ui/rupiah-input";
 import { formatCurrencyIdr } from "@/features/format/currency";
 
 type Props = {
@@ -43,12 +44,12 @@ export function PosTransactionSummaryPanel({
 
       <label className="block space-y-1 text-sm">
         <span className="text-muted-foreground">Diskon total transaksi (IDR)</span>
-        <input
-          className="w-full rounded border border-input bg-background px-2 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <RupiahInput
+          className="h-9 bg-background"
           data-testid="order-discount-input"
-          inputMode="numeric"
-          onChange={(event) => onOrderDiscountChange(Number(event.target.value || "0"))}
-          value={String(orderDiscount)}
+          onFocus={(event) => event.currentTarget.select()}
+          onValueChange={(value) => onOrderDiscountChange(value ?? 0)}
+          value={orderDiscount}
         />
       </label>
 
@@ -57,17 +58,21 @@ export function PosTransactionSummaryPanel({
           <span className="text-muted-foreground">Subtotal Keranjang</span>
           <span>{formatCurrencyIdr(subtotal)}</span>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-muted-foreground">Diskon Item</span>
-          <span>- {formatCurrencyIdr(itemDiscountTotal)}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-muted-foreground">Diskon Transaksi</span>
-          <span>- {formatCurrencyIdr(orderDiscount)}</span>
-        </div>
+        {itemDiscountTotal > 0 ? (
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">Diskon Item</span>
+            <span>- {formatCurrencyIdr(itemDiscountTotal)}</span>
+          </div>
+        ) : null}
+        {orderDiscount > 0 ? (
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground">Diskon Transaksi</span>
+            <span>- {formatCurrencyIdr(orderDiscount)}</span>
+          </div>
+        ) : null}
         <div className="flex items-center justify-between border-t border-border/80 pt-1 font-semibold">
           <span>Total</span>
-          <span data-testid="cart-total">{formatCurrencyIdr(total)}</span>
+          <span className="text-2xl" data-testid="cart-total">{formatCurrencyIdr(total)}</span>
         </div>
       </div>
 
@@ -109,7 +114,7 @@ export function PosTransactionSummaryPanel({
           onClick={onVoidTransaction}
           type="button"
         >
-          Void (F10)
+          Kosongkan (F10)
         </button>
       </div>
     </div>

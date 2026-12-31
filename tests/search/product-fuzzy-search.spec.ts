@@ -83,3 +83,14 @@ describe("product fuzzy search", () => {
     expect(highlighted).not.toHaveClass("underline");
   });
 });
+
+describe("alternate names", () => {
+  it("finds a product by another name, ahead of loose matches", () => {
+    const search = createProductSearch([
+      ...products,
+      { ...products[0], id_produk: "p-9", nama_produk: "Buku", sku: undefined, alternate_names: ["Book", "Notes"] },
+    ]);
+    expect(search("book")[0]?.product.nama_produk).toBe("Buku");
+    expect(search("notes")[0]?.product.nama_produk).toBe("Buku");
+  });
+});

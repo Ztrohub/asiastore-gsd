@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const putProduct = vi.fn();
 const getProduct = vi.fn();
 const addQueue = vi.fn();
+const addEvent = vi.fn();
 const clearProducts = vi.fn();
 const appMetaGet = vi.fn();
 const appMetaPut = vi.fn();
@@ -19,6 +20,8 @@ vi.mock("@/lib/offline/db", () => ({
       clear: clearProducts,
       orderBy: () => ({ toArray: productsToArray }),
     },
+    localSessions: { get: async () => ({ userId: "u-1", username: "kasir" }) },
+    inventoryMutationEvents: { add: addEvent },
     syncQueue: {
       add: addQueue,
       where: () => ({
@@ -36,13 +39,16 @@ describe("product catalog offline-first sync contract", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     addQueue.mockResolvedValue(1);
-    getProduct.mockResolvedValue(undefined);
+    // Like the real table: a product saved earlier in the test can be read back.
+    getProduct.mockImplementation(async (id: string) =>
+      putProduct.mock.calls.map(([row]) => row).findLast((row) => row.id_produk === id),
+    );
     productsToArray.mockResolvedValue([]);
     syncQueueToArray.mockResolvedValue([]);
     transaction.mockImplementation(async (...args: unknown[]) => {
       const callback = args.at(-1);
       if (typeof callback === "function") {
-        await callback();
+        return callback();
       }
     });
     Object.defineProperty(window.navigator, "onLine", {
@@ -67,7 +73,7 @@ describe("product catalog offline-first sync contract", () => {
       special_prices: [{ unit_mutasi: "SMALL", qty_tenths: 5, harga: 6000 }],
     });
 
-    const product = putProduct.mock.calls[0][0];
+    const product = putProduct.mock.calls.at(-1)![0];
     const queueRow = addQueue.mock.calls[0][0];
     const queuedPayload = JSON.parse(queueRow.deltaPayload);
 
@@ -86,6 +92,47 @@ describe("product catalog offline-first sync contract", () => {
     expect(queuedPayload.special_prices).toEqual([
       { unit_mutasi: "SMALL", qty_tenths: 5, harga: 6000 },
     ]);
+    expect(queuedPayload.stock_mode).toBe("delta");
+    const mutations = addQueue.mock.calls.slice(1).map(([row]) => JSON.parse(row.deltaPayload));
+    expect(mutations).toEqual([
+      expect.objectContaining({ jenis_mutasi: "STOCK_ADJUSTMENT", unit_mutasi: "SMALL", delta_qty: 10 }),
+      expect.objectContaining({ jenis_mutasi: "STOCK_ADJUSTMENT", unit_mutasi: "LARGE", delta_qty: 4 }),
+    ]);
+  });
+
+  describe("editing a product whose stock is negative and fractional", () => {
+    const existing = {
+      id_produk: "p-1",
+      nama_produk: "Kabel",
+      harga_jual: 5000,
+      stok_saat_ini: -2.5,
+      stok_unit_besar_saat_ini: 0,
+      is_active: true,
+      updatedAt: 1,
+    };
+
+    it("keeps the stock and sends no stock change when stock was not edited", async () => {
+      getProduct.mockResolvedValue(existing);
+      const { persistProductCatalog } = await import("@/features/inventory/hooks/use-product-catalog");
+      const saved = await persistProductCatalog({ id_produk: "p-1", nama_produk: "Kabel", harga_jual: 6000 });
+
+      expect(saved).toMatchObject({ harga_jual: 6000, stok_saat_ini: -2.5 });
+      expect(addQueue).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends only the difference when stock was edited", async () => {
+      getProduct.mockResolvedValue(existing);
+      const { persistProductCatalog } = await import("@/features/inventory/hooks/use-product-catalog");
+      const saved = await persistProductCatalog({
+        id_produk: "p-1",
+        nama_produk: "Kabel",
+        harga_jual: 5000,
+        stok_saat_ini: 7.5,
+      });
+
+      expect(saved.stok_saat_ini).toBe(7.5);
+      expect(JSON.parse(addQueue.mock.calls[1][0].deltaPayload)).toMatchObject({ delta_qty: 10 });
+    });
   });
 
   it("keeps integer-only price storage by rejecting decimal values", async () => {

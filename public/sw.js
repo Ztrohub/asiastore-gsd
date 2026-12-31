@@ -1,4 +1,4 @@
-const SHELL_CACHE = "asiatek-shell-v3";
+const SHELL_CACHE = "asiatek-shell-v5";
 const SHELL_ASSETS = [
   "/",
   "/offline",
@@ -7,9 +7,26 @@ const SHELL_ASSETS = [
   "/app/pos",
   "/app/transaksi",
   "/app/inventory",
+  "/app/barang-masuk",
   "/app/sync-queue",
+  "/app/kas",
+  "/app/settings/printer",
   "/manifest.webmanifest",
 ];
+
+// The scripts, styles and fonts a page needs. Without them a cached page that was
+// never opened online would show up offline but not work.
+async function cachePageAssets(cache, html) {
+  const urls = new Set(html.match(/\/_next\/static\/[^"'\\\s<>)]+/g) ?? []);
+  await Promise.all(
+    [...urls].map(async (url) => {
+      if (await cache.match(url)) return;
+      const response = await fetch(url);
+      if (response.ok) await cache.put(url, response);
+      else await response.body?.cancel();
+    }),
+  );
+}
 
 // Precache each shell page on install so it works offline right after an update,
 // without the user opening it first. Pages that redirect (for example /app when
@@ -22,9 +39,14 @@ async function precacheShell() {
       try {
         const response = await fetch(url, { cache: "no-store" });
         if (response.ok && !response.redirected) {
+          const html = await response.clone().text();
           await cache.put(url, response);
+          await cachePageAssets(cache, html).catch(() => undefined);
           return true;
         }
+        // An unread body keeps its connection open. With several of them the browser
+        // runs out of connections and the install never finishes.
+        await response.body?.cancel();
       } catch {
         // Offline during install: the page is cached later when visited online.
       }
@@ -43,13 +65,39 @@ self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
+// Pages behind the login cannot be cached on the login page. The app asks for the
+// missing ones once the user is in, so every page works offline on a new device.
+async function fillMissingPages() {
+  const cache = await caches.open(SHELL_CACHE);
+  for (const url of SHELL_ASSETS) {
+    try {
+      if (await cache.match(url)) continue;
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok || response.redirected) {
+        await response.body?.cancel();
+        continue;
+      }
+      const html = await response.clone().text();
+      await cache.put(url, response);
+      await cachePageAssets(cache, html);
+    } catch {
+      return; // Offline: tried again on the next page load.
+    }
+  }
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data !== "fill-missing-pages") return;
+  // A page that was loading while this worker activated is missed by the first claim.
+  event.waitUntil(Promise.all([self.clients.claim(), fillMissingPages()]));
+});
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((key) => key !== SHELL_CACHE).map((key) => caches.delete(key))),
-    ),
+    ).then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -99,6 +147,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Page data changes with every release and login, so ask the server first.
+  if (request.headers.get("RSC") || url.searchParams.has("_rsc")) {
+    event.respondWith(
+      fetch(request)
+        .then(async (response) => {
+          if (response.ok && response.type === "basic") {
+            const cache = await caches.open(SHELL_CACHE);
+            await cache.put(request, response.clone());
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match(request)) ?? Response.error()),
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) {
@@ -107,7 +171,7 @@ self.addEventListener("fetch", (event) => {
 
       return fetch(request)
         .then((response) => {
-          if (response.type === "opaqueredirect") {
+          if (!response.ok) {
             return response;
           }
           const cloned = response.clone();

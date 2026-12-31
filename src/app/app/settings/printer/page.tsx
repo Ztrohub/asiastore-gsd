@@ -22,7 +22,7 @@ export default function PrinterBridgeSettingsPage() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold">Pengaturan QZ Tray</h1>
         <p className="text-sm text-muted-foreground">
-          Semua pengaturan ini disimpan di client (browser/perangkat ini).
+          Semua pengaturan ini disimpan di perangkat ini.
         </p>
       </header>
 
@@ -51,7 +51,7 @@ export default function PrinterBridgeSettingsPage() {
         </label>
 
         <label className="space-y-1 text-sm">
-          <span>Port WSS (comma-separated)</span>
+          <span>Port WSS (pisahkan dengan koma)</span>
           <Input
             onChange={(event) =>
               setSettings((prev) => ({ ...prev, qzSecurePorts: event.target.value }))
@@ -62,7 +62,7 @@ export default function PrinterBridgeSettingsPage() {
         </label>
 
         <label className="space-y-1 text-sm">
-          <span>Port WS (comma-separated)</span>
+          <span>Port WS (pisahkan dengan koma)</span>
           <Input
             onChange={(event) =>
               setSettings((prev) => ({ ...prev, qzInsecurePorts: event.target.value }))
@@ -174,7 +174,7 @@ export default function PrinterBridgeSettingsPage() {
         </label>
 
         <label className="space-y-1 text-sm">
-          <span>Footer Receipt</span>
+          <span>Teks bawah struk</span>
           <textarea
             className="h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onChange={(event) =>
@@ -207,7 +207,7 @@ export default function PrinterBridgeSettingsPage() {
             type="button"
             variant="secondary"
           >
-            {testing ? "Testing..." : "Test Koneksi QZ"}
+            {testing ? "Menguji..." : "Uji koneksi QZ"}
           </Button>
 
           <Button
@@ -240,7 +240,7 @@ export default function PrinterBridgeSettingsPage() {
             type="button"
             variant="outline"
           >
-            {detecting ? "Detecting..." : "Deteksi Printer"}
+            {detecting ? "Mendeteksi..." : "Deteksi Printer"}
           </Button>
 
           <Button
@@ -248,9 +248,9 @@ export default function PrinterBridgeSettingsPage() {
             onClick={async () => {
               try {
                 await persist(settings);
-                setMessage("Pengaturan QZ Tray tersimpan di client.");
+                setMessage("Pengaturan QZ Tray tersimpan di perangkat ini.");
               } catch (err) {
-                setMessage(err instanceof Error ? err.message : "Gagal menyimpan setting.");
+                setMessage(err instanceof Error ? err.message : "Gagal menyimpan pengaturan.");
               }
             }}
             type="button"

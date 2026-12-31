@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* The theme is a class set by next-themes, not the system preference. */
+@custom-variant dark (&:is(.dark *));
+
 :root {
   --radius: 0.7rem;
   --background: #f7f7f4;
@@ -22,6 +25,8 @@
   --border: #d4d9cf;
   --input: #d4d9cf;
   --ring: #0b6e4f;
+  /* Outline of the row or button picked with the keyboard. */
+  --selected: #0b6e4f;
   --sidebar: #eef2e6;
   --sidebar-foreground: #122317;
   --sidebar-primary: #0b6e4f;
@@ -52,6 +57,7 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  --color-selected: var(--selected);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
@@ -88,6 +94,7 @@
   --border: #2a3850;
   --input: #2a3850;
   --ring: #34d399;
+  --selected: #ffffff;
   --sidebar: #101b2d;
   --sidebar-foreground: #e6edf3;
   --sidebar-primary: #34d399;
@@ -96,6 +103,15 @@
   --sidebar-accent-foreground: #dbe7f2;
   --sidebar-border: #263752;
   --sidebar-ring: #34d399;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--border);
+  }
 }
 
 body {

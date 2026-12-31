@@ -15,16 +15,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { posDialogClass } from "@/features/pos/lib/dialog-size";
 import { Input } from "@/components/ui/input";
 import { formatCurrencyIdr } from "@/features/format/currency";
 import type { PosCartLine } from "@/features/pos/hooks/use-pos-cart";
+import { getQtyStockWarning } from "@/features/pos/lib/stock-warning";
 import { resolveLinePricing } from "@/features/pos/lib/special-pricing";
 import { normalizeQuantityInput } from "@/lib/inventory/quantity";
+import type { ProductRecord } from "@/lib/offline/db";
 import { normalizePackageQtyInput } from "@/features/pos/hooks/use-pos-checkout";
 
 type Props = {
   open: boolean;
   line?: PosCartLine;
+  /** Isi untuk menampilkan peringatan stok. */
+  stockProduct?: ProductRecord;
   onClose: () => void;
   onDelete: () => void;
   onConfirm: (payload: { qty: number; finalSubtotal: number }) => void;
@@ -68,7 +73,14 @@ function resolveAutomaticSubtotalPreview(line: PosCartLine | undefined, rawQty: 
   }
 }
 
-export function PosCartItemDialog({ open, line, onClose, onDelete, onConfirm }: Props) {
+export function PosCartItemDialog({
+  open,
+  line,
+  stockProduct,
+  onClose,
+  onDelete,
+  onConfirm,
+}: Props) {
   const [qtyInput, setQtyInput] = useState(line ? String(line.qty) : "1");
   const [finalSubtotalInput, setFinalSubtotalInput] = useState(String(getFinalSubtotal(line)));
   const [hasManualSubtotalOverride, setHasManualSubtotalOverride] = useState(hasSubtotalOverride(line));
@@ -81,6 +93,7 @@ export function PosCartItemDialog({ open, line, onClose, onDelete, onConfirm }: 
 
   const unitPrice = line?.harga_jual ?? 0;
   const automaticSubtotalPreview = resolveAutomaticSubtotalPreview(line, qtyInput);
+  const stockWarning = getQtyStockWarning(stockProduct, line?.unit_mutasi ?? "SMALL", qtyInput);
   const integerOnly = (line?.product_kind ?? "NORMAL") === "PACKAGE";
 
   function submit() {
@@ -110,6 +123,7 @@ export function PosCartItemDialog({ open, line, onClose, onDelete, onConfirm }: 
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open={open}>
       <DialogContent
+        className={posDialogClass}
         onKeyDown={(event) => {
           if (event.key === "Delete") {
             event.preventDefault();
@@ -139,7 +153,7 @@ export function PosCartItemDialog({ open, line, onClose, onDelete, onConfirm }: 
           <DialogDescription>{line?.nama_produk ?? "Item"}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-1 text-sm">
+        <div className="space-y-1 text-base 2xl:text-lg">
           <p>
             Harga satuan: <span className="font-medium">{formatCurrencyIdr(unitPrice)}</span>
           </p>
@@ -149,7 +163,7 @@ export function PosCartItemDialog({ open, line, onClose, onDelete, onConfirm }: 
           </p>
         </div>
 
-        <label className="space-y-1 text-sm">
+        <label className="space-y-1 text-base 2xl:text-lg">
           <span>Qty</span>
           <Input
             aria-label="Qty Item Keranjang"
@@ -173,8 +187,13 @@ export function PosCartItemDialog({ open, line, onClose, onDelete, onConfirm }: 
             value={qtyInput}
           />
         </label>
+        {stockWarning ? (
+          <p className="text-base 2xl:text-lg text-destructive" data-testid="qty-stock-warning" role="status">
+            {stockWarning}
+          </p>
+        ) : null}
 
-        <label className="space-y-1 text-sm">
+        <label className="space-y-1 text-base 2xl:text-lg">
           <span>Subtotal akhir item (setelah diskon)</span>
           <Input
             aria-label="Subtotal Akhir Item"

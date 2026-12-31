@@ -1,7 +1,5 @@
-import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { decodeSession, SESSION_COOKIE_NAME } from "@/lib/auth/server-session";
-import { prisma } from "@/lib/db/prisma";
+import { authorizeSession } from "@/lib/auth/authorize";
 
 type PrintBody = {
   receiptText?: string;
@@ -9,21 +7,6 @@ type PrintBody = {
 
 // Only the bridge address from server settings is used. The client cannot choose
 // the destination, so this route cannot be used to reach other internal addresses.
-async function authorizeSession() {
-  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return null;
-  const session = decodeSession(token);
-  if (!session) return null;
-
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { id: true, isActive: true, role: true, passwordVersion: true },
-  });
-  if (!user || !user.isActive) return null;
-  if (user.passwordVersion !== session.passwordVersion || user.role !== session.role) return null;
-  return session;
-}
-
 export async function POST(request: NextRequest) {
   const session = await authorizeSession();
   if (!session) {

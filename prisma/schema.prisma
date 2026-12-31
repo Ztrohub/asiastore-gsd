@@ -82,6 +82,9 @@ model Product {
   sku                      String?              @unique
   harga_jual               Int
   harga_jual_unit_besar    Int?
+  alternate_names          String[]             @default([])
+  harga_beli               Int?
+  harga_beli_unit_besar    Int?
   stok_saat_ini            Float                @default(0)
   stok_unit_besar_saat_ini Float                @default(0)
   is_active                Boolean              @default(true)
@@ -100,6 +103,7 @@ model Product {
   allow_sell_in_small Boolean @default(true)
   allow_sell_in_large Boolean @default(false)
   last_synced_at           DateTime?
+  catalog_updated_at       DateTime?
   createdAt                DateTime             @default(now())
   updatedAt                DateTime             @updatedAt
   special_prices           ProductSpecialPrice[]
@@ -154,6 +158,7 @@ model PosTransaction {
   change_amount     Int?
   counts_for_cash   Boolean          @default(true)
   note              String?
+  review_reason     String?
   is_deleted        Boolean          @default(false)
   editedAt          DateTime?
   editedByUserId    String?
@@ -187,4 +192,73 @@ model PosTransactionLine {
   transaction        PosTransaction @relation(fields: [id_transaksi], references: [id_transaksi], onDelete: Cascade)
 
   @@index([id_transaksi])
+}
+
+model CashSession {
+  id                 String    @id
+  opened_at          DateTime
+  opened_by_user_id  String
+  opened_by_username String
+  opening_cash       Int
+  closed_at          DateTime?
+  closed_by_user_id  String?
+  closed_by_username String?
+  counted_cash       Int?
+  expected_cash      Int?
+  note               String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([opened_at])
+}
+
+model Supplier {
+  id                String   @id
+  name              String
+  phone             String?
+  client_updated_at DateTime
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([name])
+}
+
+model StockReceipt {
+  id                  String             @id
+  supplier_id         String
+  supplier_name       String
+  received_date       String
+  note                String?
+  payment_status      String             @default("UNPAID")
+  paid_at             DateTime?
+  is_deleted          Boolean            @default(false)
+  created_by_user_id  String
+  created_by_username String
+  edited_by_username  String?
+  created_at          DateTime
+  content_updated_at  DateTime
+  finance_updated_at  DateTime?
+  updatedAt           DateTime           @updatedAt
+  items               StockReceiptItem[]
+
+  @@index([supplier_id, received_date])
+  @@index([updatedAt])
+}
+
+model StockReceiptItem {
+  id          String                @id
+  receipt_id  String
+  id_produk   String
+  nama_produk String
+  unit        InventoryMutationUnit
+  unit_label  String
+  qty         Float
+  // Stock added on top of qty to cancel a negative stock at the time of receipt.
+  correction  Float                 @default(0)
+  harga_beli  Int?
+  position    Int                   @default(0)
+  receipt     StockReceipt          @relation(fields: [receipt_id], references: [id], onDelete: Cascade)
+
+  @@index([receipt_id])
+  @@index([id_produk])
 }

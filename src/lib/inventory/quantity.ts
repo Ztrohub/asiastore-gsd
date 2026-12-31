@@ -17,3 +17,10 @@ export function formatQuantityForDisplay(value: number) {
     maximumFractionDigits: 1,
   });
 }
+
+// Stock has at most one decimal. Rounding keeps float drift (0.3 - 0.1 = 0.19999...)
+// from showing up as a wrong number on screen.
+export function roundStock(value: number) {
+  const rounded = Math.round(value * 10) / 10;
+  return rounded === 0 ? 0 : rounded;
+}
