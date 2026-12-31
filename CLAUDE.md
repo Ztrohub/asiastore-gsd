@@ -37,6 +37,7 @@ POS web offline-first untuk satu toko di Indonesia (1-3 perangkat aktif). Alur k
 - Pencarian barang (`src/lib/search`): barang yang semua katanya cocok tampil di atas, yang hanya mirip di bawah. Angka dan ukuran (1/6, R600, 5W) harus cocok apa adanya, toleransi salah ketik hanya untuk huruf.
 - Harga beli hanya boleh dilihat owner. API tidak mengirimnya ke kasir.
 - Stok unit kecil dan unit besar disimpan terpisah. Penjualan unit kecil otomatis membuka unit besar bila stok kecil kurang: 3 dus 1 pcs (isi 15), jual 2 pcs, menjadi 2 dus 14 pcs. Hanya penjualan (`SALES_OUT`) yang mengonversi, termasuk tambahan qty saat edit transaksi. Aturannya di `src/lib/inventory/unit-conversion.ts`, dipakai perangkat dan server. Hapus transaksi mengembalikan pcs, tidak menutup dus lagi.
+- Stok marketplace: unit kecil = (stok besar x isi + stok kecil) x persentase, unit besar = stok besar x persentase, dibulatkan ke atas.
 - Stok dan harga paket diturunkan dari komponennya. `stock_effect_snapshot` mencatat efek stok saat penjualan, supaya edit/hapus transaksi tetap benar walau resep berubah.
 - Diskon berupa nominal rupiah: per item dulu, lalu per transaksi. Total tidak boleh negatif.
 - Qty maksimal 1 angka desimal, menerima titik atau koma. Qty paket harus bulat. Harga selalu integer rupiah.

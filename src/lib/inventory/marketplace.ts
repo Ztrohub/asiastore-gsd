@@ -1,4 +1,5 @@
 import { getPackageMarketplaceListings } from "@/lib/inventory/package";
+import { getSellableStock } from "@/lib/inventory/unit-conversion";
 
 type ProductMarketplaceInput = {
   product_kind?: "NORMAL" | "PACKAGE";
@@ -11,6 +12,8 @@ type ProductMarketplaceInput = {
   stok_saat_ini?: number | null;
   stok_unit_besar_saat_ini?: number | null;
   unit_small_name?: string | null;
+  unit_large_name?: string | null;
+  unit_large_to_small?: number | null;
 };
 
 export type ProductMarketplaceListing = {
@@ -142,7 +145,15 @@ export function getProductMarketplaceListings(input: ProductMarketplaceInput): P
     listings.push({
       unit: "small",
       marketplace_sku_id: normalized.marketplace_sku_id,
-      stock: normalizeMarketplaceStock(input.stok_saat_ini),
+      // Everything that can be sold in pcs: loose pcs plus the contents of the dus.
+      stock: getSellableStock(
+        {
+          ...input,
+          stok_saat_ini: normalizeMarketplaceStock(input.stok_saat_ini),
+          stok_unit_besar_saat_ini: normalizeMarketplaceStock(input.stok_unit_besar_saat_ini),
+        },
+        "SMALL",
+      ),
     });
   }
 

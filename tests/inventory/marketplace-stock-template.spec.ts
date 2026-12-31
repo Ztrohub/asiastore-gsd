@@ -191,6 +191,37 @@ describe("marketplace stock template utilities", () => {
     expect(result.summary.zeroedRows).toBe(0);
   });
 
+  it("counts the contents of large units in the small-unit stock", () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Template");
+    for (const sku of ["SKU-PCS", "SKU-DUS", "SKU-SATUAN"]) sheet.addRow([sku, 99]);
+    const product = { harga_jual: 0, is_active: true, is_marketplace: true, updatedAt: 1 };
+
+    const result = updateMarketplaceWorkbookStock(
+      workbook,
+      { skuIdColumn: "A", stockColumn: "B", startRow: 1, percentage: 30 },
+      [
+        {
+          ...product,
+          id_produk: "dus",
+          nama_produk: "Produk Dus",
+          stok_saat_ini: 1,
+          stok_unit_besar_saat_ini: 3,
+          unit_large_name: "dus",
+          unit_large_to_small: 15,
+          marketplace_sku_id: "SKU-PCS",
+          marketplace_large_sku_id: "SKU-DUS",
+        },
+        { ...product, id_produk: "satuan", nama_produk: "Tanpa dus", stok_saat_ini: 20, marketplace_sku_id: "SKU-SATUAN" },
+      ],
+    );
+
+    const stock = result.workbook.getWorksheet("Template")!;
+    expect(stock.getCell("B1").value).toBe(14); // (3 x 15 + 1) x 30% = 13.8
+    expect(stock.getCell("B2").value).toBe(1); // 3 x 30% = 0.9
+    expect(stock.getCell("B3").value).toBe(6); // 20 x 30%
+  });
+
   it("uses derived package stock when marketplace sku belongs to a package", () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Template");
