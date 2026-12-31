@@ -1,3 +1,4 @@
+import { getSellableStock } from "@/lib/inventory/unit-conversion";
 import type { InventoryMutationUnit, ProductRecord } from "@/lib/offline/db";
 
 function getComponentUnitPrice(product: ProductRecord, unit: InventoryMutationUnit) {
@@ -6,14 +7,6 @@ function getComponentUnitPrice(product: ProductRecord, unit: InventoryMutationUn
   }
 
   return product.harga_jual;
-}
-
-function getComponentUnitStock(product: ProductRecord, unit: InventoryMutationUnit) {
-  if (unit === "LARGE") {
-    return product.stok_unit_besar_saat_ini ?? 0;
-  }
-
-  return product.stok_saat_ini;
 }
 
 export function derivePackageCatalogRow(
@@ -38,7 +31,7 @@ export function derivePackageCatalogRow(
     derivedPrice += getComponentUnitPrice(component, item.component_unit) * item.component_qty;
     derivedStock = Math.min(
       derivedStock,
-      Math.floor(getComponentUnitStock(component, item.component_unit) / item.component_qty),
+      Math.floor(getSellableStock(component, item.component_unit) / item.component_qty),
     );
   }
 

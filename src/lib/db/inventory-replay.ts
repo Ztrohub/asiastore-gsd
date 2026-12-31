@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
-import { roundStock } from "@/lib/inventory/quantity";
+import { applyStockChange } from "@/lib/inventory/unit-conversion";
 import type { Prisma } from "@prisma/client";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library";
 
@@ -94,7 +94,12 @@ export async function applyInventoryDeltaBatch(events: InventoryDeltaEvent[]): P
           await tx.$queryRaw`SELECT 1 FROM "Product" WHERE "id_produk" = ${event.id_produk} FOR UPDATE`;
           const currentProduct = await tx.product.findUnique({
             where: { id_produk: event.id_produk },
-            select: { stok_saat_ini: true, stok_unit_besar_saat_ini: true },
+            select: {
+              stok_saat_ini: true,
+              stok_unit_besar_saat_ini: true,
+              unit_large_name: true,
+              unit_large_to_small: true,
+            },
           });
           if (!currentProduct) {
             throw new Error("PRODUCT_NOT_FOUND");
@@ -125,29 +130,46 @@ export async function applyInventoryDeltaBatch(events: InventoryDeltaEvent[]): P
             continue;
           }
 
-          const mutationUnit = event.unit_mutasi ?? "SMALL";
-          const currentSmallStock = normalizePersistedStock(currentProduct.stok_saat_ini);
-          const currentLargeStock = normalizePersistedStock(
-            currentProduct.stok_unit_besar_saat_ini ?? 0,
+          const next = applyStockChange(
+            {
+              ...currentProduct,
+              stok_saat_ini: normalizePersistedStock(currentProduct.stok_saat_ini),
+              stok_unit_besar_saat_ini: normalizePersistedStock(currentProduct.stok_unit_besar_saat_ini),
+            },
+            event,
           );
-          let nextSmallStock = currentSmallStock;
-          let nextLargeStock = currentLargeStock;
-
-          if (mutationUnit === "SMALL") {
-            nextSmallStock = roundStock(currentSmallStock + event.delta_qty);
-          } else {
-            nextLargeStock = roundStock(currentLargeStock + event.delta_qty);
+          if (next.opened > 0) {
+            // Record the opened units too, so the events still add up to the stock per unit.
+            const conversion = {
+              id_transaksi: event.id_transaksi,
+              id_produk: event.id_produk,
+              id_user: event.id_user,
+              jenis_mutasi: "STOCK_ADJUSTMENT" as const,
+              logical_clock: event.logical_clock,
+              client_timestamp: new Date(event.client_timestamp),
+            };
+            await tx.inventoryMutationEvent.createMany({
+              data: [
+                { ...conversion, id_queue: `${event.id_queue}-open-large`, unit_mutasi: "LARGE", delta_qty: -next.opened },
+                {
+                  ...conversion,
+                  id_queue: `${event.id_queue}-open-small`,
+                  unit_mutasi: "SMALL",
+                  delta_qty: next.opened * next.factor,
+                },
+              ],
+            });
           }
 
           await tx.product.update({
             where: { id_produk: event.id_produk },
             data: {
-              stok_saat_ini: nextSmallStock,
-              stok_unit_besar_saat_ini: nextLargeStock,
+              stok_saat_ini: next.small,
+              stok_unit_besar_saat_ini: next.large,
               last_synced_at: new Date(event.client_timestamp),
             },
           });
-          finalStockByProduct[event.id_produk] = nextSmallStock;
+          finalStockByProduct[event.id_produk] = next.small;
           appliedOrder.push(event.id_queue);
         }
         acks.push({ id_queue: event.id_queue, status: "acked" });

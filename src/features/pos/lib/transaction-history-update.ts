@@ -5,6 +5,7 @@ import {
 } from "@/features/pos/lib/stock-effects";
 import { offlineDb, type PosPaymentMethod, type PosTransactionLineRecord, type PosTransactionRecord } from "@/lib/offline/db";
 import { persistStockMutation } from "@/features/inventory/hooks/use-stock-mutation";
+import { notifyQueueChanged } from "@/lib/offline/connectivity-events";
 import { roundStock } from "@/lib/inventory/quantity";
 import type { PosLinePricingSnapshot } from "@/lib/pricing/special-price";
 
@@ -97,6 +98,7 @@ async function saveTransactionWithStock(
       await applyStockAdjustments(payload.id_transaksi, deltas);
     },
   );
+  notifyQueueChanged();
 }
 
 async function applyStockAdjustments(
@@ -104,7 +106,8 @@ async function applyStockAdjustments(
   deltas: StockDelta[],
 ) {
   let logicalClock = 1;
-  for (const delta of deltas) {
+  // Returned goods first: they may cover what is taken out, without opening a large unit.
+  for (const delta of [...deltas].sort((a, b) => b.qty_delta - a.qty_delta)) {
     const quantity = roundStock(delta.qty_delta);
     if (quantity === 0) continue;
     await persistStockMutation({
@@ -112,7 +115,8 @@ async function applyStockAdjustments(
       id_produk: delta.id_produk,
       unit_mutasi: delta.unit_mutasi,
       delta_qty: quantity,
-      jenis_mutasi: "STOCK_ADJUSTMENT",
+      // Extra goods taken by an edit are a sale, so they open large units like a new sale does.
+      jenis_mutasi: quantity < 0 ? "SALES_OUT" : "STOCK_ADJUSTMENT",
       logical_clock: logicalClock,
     });
     logicalClock += 1;

@@ -1,4 +1,4 @@
-import { roundStock } from "@/lib/inventory/quantity";
+import { applyStockChange } from "@/lib/inventory/unit-conversion";
 import { offlineDb, type InventoryMutationEventRecord } from "@/lib/offline/db";
 
 // Applies one stock change to the local product and queues it for the server.
@@ -15,13 +15,11 @@ export async function recordStockEvent(
 
   const now = Date.now();
   if (product) {
-    const isLarge = event.unit_mutasi === "LARGE";
-    const small = product.stok_saat_ini;
-    const large = product.stok_unit_besar_saat_ini ?? 0;
+    const next = applyStockChange(product, event);
     await offlineDb.products.put({
       ...product,
-      stok_saat_ini: isLarge ? small : roundStock(small + event.delta_qty),
-      stok_unit_besar_saat_ini: isLarge ? roundStock(large + event.delta_qty) : large,
+      stok_saat_ini: next.small,
+      stok_unit_besar_saat_ini: next.large,
       updatedAt: now,
     });
   }

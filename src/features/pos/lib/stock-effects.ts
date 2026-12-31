@@ -1,3 +1,4 @@
+import { roundStock } from "@/lib/inventory/quantity";
 import type { InventoryMutationUnit, ProductRecord, StockEffectSnapshot } from "@/lib/offline/db";
 
 type CheckoutLikeLine = {
@@ -47,6 +48,25 @@ export function buildLineStockEffectSnapshot(line: CheckoutLikeLine): StockEffec
       nama_produk_snapshot: item.component_product_id,
       unit_mutasi: item.component_unit,
       qty_delta: -(line.qty * item.component_qty),
+    })),
+  };
+}
+
+/**
+ * The stock effect of a saved line after its qty changed. A package keeps the recipe it was
+ * sold with, scaled to the new qty. A normal product needs no snapshot: it is rebuilt from the qty.
+ */
+export function rescaleStockEffectSnapshot(
+  snapshot: StockEffectSnapshot | undefined,
+  previousQty: number,
+  nextQty: number,
+): StockEffectSnapshot | undefined {
+  if (!snapshot || snapshot.source_kind !== "PACKAGE" || previousQty <= 0) return undefined;
+  return {
+    ...snapshot,
+    effects: snapshot.effects.map((effect) => ({
+      ...effect,
+      qty_delta: roundStock((effect.qty_delta * nextQty) / previousQty),
     })),
   };
 }

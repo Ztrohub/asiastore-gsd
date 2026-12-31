@@ -25,6 +25,7 @@ import {
 import type { PosCartLine, PosCartUnitOption } from "@/features/pos/hooks/use-pos-cart";
 import { resolveLinePricing } from "@/features/pos/lib/special-pricing";
 import { getSellUnitOptions } from "@/features/pos/lib/product-units";
+import { rescaleStockEffectSnapshot } from "@/features/pos/lib/stock-effects";
 import type { TransactionHistoryEditableInput } from "@/features/pos/lib/transaction-history-update";
 import { formatQuantityForDisplay, normalizeQuantityInput } from "@/lib/inventory/quantity";
 import type { InventoryMutationUnit, PosTransactionRecord, ProductRecord } from "@/lib/offline/db";
@@ -532,6 +533,11 @@ function TransactionEditDialogDraft({
               qty,
               line_discount: Math.max(0, automaticSubtotal - cappedSubtotal),
               pricing_snapshot: pricingSnapshot,
+              // Without this the old qty stays in the snapshot and the stock does not follow the edit.
+              stock_effect_snapshot:
+                qty === line.qty
+                  ? line.stock_effect_snapshot
+                  : rescaleStockEffectSnapshot(line.stock_effect_snapshot, line.qty, qty),
             };
             return next;
           });

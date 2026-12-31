@@ -11,6 +11,7 @@ import {
   type ProductRecord,
 } from "@/lib/offline/db";
 import { buildLineStockEffectSnapshot } from "@/features/pos/lib/stock-effects";
+import { notifyQueueChanged } from "@/lib/offline/connectivity-events";
 import { persistStockOutMutation } from "@/features/pos/hooks/use-stock-out-mutation";
 import type { PosLinePricingSnapshot } from "@/lib/pricing/special-price";
 
@@ -165,6 +166,7 @@ export async function persistPosTransaction(input: CheckoutInput) {
       }
     },
   );
+  notifyQueueChanged();
 
   return payload;
 }

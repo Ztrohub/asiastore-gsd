@@ -1,5 +1,6 @@
 import { getSellUnitOptions } from "@/features/pos/lib/product-units";
 import { formatQuantityForDisplay, normalizeQuantityInput } from "@/lib/inventory/quantity";
+import { getSellableStock } from "@/lib/inventory/unit-conversion";
 import { getLargeUnitName, getSmallUnitName } from "@/lib/inventory/uom";
 import type { InventoryMutationUnit, ProductRecord } from "@/lib/offline/db";
 
@@ -14,7 +15,7 @@ export function getStockFlag(product: ProductRecord): "minus" | "empty" | null {
   const stocks = units.map((unit) => getUnitStock(product, unit));
 
   if (stocks.some((stock) => stock < 0)) return "minus";
-  return stocks.every((stock) => stock === 0) ? "empty" : null;
+  return units.every((unit) => getSellableStock(product, unit) === 0) ? "empty" : null;
 }
 
 /** Peringatan lunak: hanya teks, tidak pernah memblokir penjualan. */
@@ -32,7 +33,7 @@ export function getQtyStockWarning(
     return null;
   }
 
-  const stock = getUnitStock(product, unit);
+  const stock = getSellableStock(product, unit);
   const remaining = Math.round((stock - qty) * 10) / 10;
   if (remaining >= 0) return null;
 
